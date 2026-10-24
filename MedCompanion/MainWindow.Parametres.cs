@@ -170,6 +170,9 @@ public partial class MainWindow : Window
         // Éviter de laisser llama-server.exe orphelin (VRAM occupée) après fermeture de l'app.
         Services.LLM.LlamaCppPrelecture.Arreter();
         Services.LLM.LlamaCppServerManager.Stop();
+
+        // Idem pour le serveur de voix Kyutai (~4 Go sur la 5060 Ti)
+        try { Services.Voice.KyutaiVoixServeur.ArreterAsync().Wait(TimeSpan.FromSeconds(3)); } catch { }
     }
 
     /// <summary>

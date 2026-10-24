@@ -249,6 +249,10 @@ namespace MedCompanion.Services.Consultation
         /// <summary>Index du micro à utiliser (WaveIn device number). Null = périphérique par défaut (index 0).</summary>
         public int? DeviceNumber { get; set; }
 
+        /// <summary>Détecteur de fin de phrase alimenté par la capture, ou null. Posé par le poste de
+        /// Med le temps d'une prise de parole ; la dictée de consultation n'en a pas.</summary>
+        public MedCompanion.Services.Voice.DetecteurTour? Tour { get; set; }
+
         /// <summary>
         /// Liste des micros disponibles (index, nom) — pour peupler un sélecteur dans l'UI.
         /// À rappeler à chaque ouverture du sélecteur : les périphériques USB peuvent changer
@@ -267,6 +271,39 @@ namespace MedCompanion.Services.Consultation
                 catch { /* périphérique illisible : on l'ignore */ }
             }
             return result;
+        }
+
+        /// <summary>« Microphone (2- Amazon USB Streaming Mic) » → « amazon usb streaming mic » :
+        /// sans le numéro d'énumération, la parenthèse ni la casse.</summary>
+        public static string NomStableMicro(string nom)
+        {
+            var n = System.Text.RegularExpressions.Regex.Replace(nom ?? "", @"^.*?\(\s*(\d+-\s*)?", "");
+            return n.TrimEnd(')', ' ').Trim().ToLowerInvariant();
+        }
+
+        /// <summary>Le micro de la liste qui correspond au nom retenu, numéro et troncature à
+        /// 31 caractères (limite de Windows) mis à part.</summary>
+        public static string? TrouverMicro(IEnumerable<string> disponibles, string? voulu)
+        {
+            if (string.IsNullOrWhiteSpace(voulu)) return null;
+            var cle = NomStableMicro(voulu);
+            if (cle.Length == 0) return null;
+            return disponibles.FirstOrDefault(m => m == voulu)
+                ?? disponibles.FirstOrDefault(m =>
+                {
+                    var k = NomStableMicro(m);
+                    return k.Length > 0 && (k.StartsWith(cle) || cle.StartsWith(k));
+                });
+        }
+
+        /// <summary>Le micro retenu (par son nom) parmi ceux branchés maintenant : index WaveIn et
+        /// nom du jour ; (null, null) s'il n'est pas branché.</summary>
+        public static (int? Index, string? Nom) ResoudreMicro(string? voulu)
+        {
+            var mics = GetAvailableMicrophones();
+            var nom = TrouverMicro(mics.Select(m => m.Name), voulu);
+            var match = mics.FirstOrDefault(m => m.Name == nom);
+            return match.Name != null ? (match.Index, match.Name) : (null, null);
         }
 
         // ── Capture audio (recréés à chaque Start/Stop) ───────────────────────
@@ -481,6 +518,9 @@ namespace MedCompanion.Services.Consultation
         {
             if (IsActive) return;
 
+            // Une relecture express du prénom peut occuper le moteur : on la laisse finir (< 2 s).
+            for (int i = 0; i < 100 && Volatile.Read(ref _relectureEnCours) == 1; i++) await Task.Delay(20);
+
             try
             {
                 CancelIdleUnload();   // avant l'init : sinon le timer pourrait décharger en plein chargement
@@ -576,6 +616,25 @@ namespace MedCompanion.Services.Consultation
             }
         }
 
+        /// <summary>
+        /// Audio entendu juste avant l'ouverture du micro (16 kHz, −1..1), placé en tête de ce qui
+        /// sera transcrit : la fin de « Élise, qui est le prochain ? », dite pendant que la
+        /// transcription démarrait (poste de Med, veille du prénom).
+        /// </summary>
+        public void AjouterPreambule(float[] echantillons)
+        {
+            if (!IsActive || echantillons.Length == 0) return;
+            lock (_bufferLock)
+            {
+                _audioBuffer.InsertRange(0, echantillons);
+                _bufferMs += echantillons.Length * 1000 / SampleRate;
+            }
+            // Les 300 premières ms portent souvent la fin du prénom : la fin de phrase ne doit pas
+            // prendre « Élise » seul pour une phrase terminée.
+            try { if (echantillons.Length > 4800) Tour?.Ajouter(echantillons[4800..]); } catch { }
+            Log($"Préambule ajouté : {echantillons.Length * 1000 / SampleRate} ms");
+        }
+
         // ── Arrêt ─────────────────────────────────────────────────────────────
 
         public async Task StopAsync()
@@ -652,6 +711,11 @@ namespace MedCompanion.Services.Consultation
             _audioQueue = null;
 
             StatusChanged?.Invoke("Enregistrement arrêté.");
+
+            // Le micro est fermé, le modèle reste chargé : l'état ne doit plus dire « à l'écoute ».
+            // Il y restait après chaque arrêt (vu le 24/10/2026 : le poste de Med croyait le Whisper
+            // pris par une dictée de consultation qui n'existait pas).
+            SetEngineState(_whisperInitialized ? WhisperEngineState.Ready : WhisperEngineState.Unloaded);
 
             // Le modèle reste chargé entre deux dictées. Il était déchargé immédiatement ici quand
             // Whisper et le LLM partageaient la même carte : garder les ~3 Go de large-v3 pendant que
@@ -807,6 +871,9 @@ namespace MedCompanion.Services.Consultation
 
             var samples = ConvertToFloat(e.Buffer, e.BytesRecorded);
             var rms     = ComputeRms(samples);
+
+            // Le poste de Med guette la fin de la phrase (Silero + Smart Turn) au fil de la capture.
+            try { Tour?.Ajouter(samples); } catch { /* la détection ne doit jamais couper la capture */ }
             var chunkMs = (int)(samples.Length * 1000.0 / SampleRate);
 
             Interlocked.Add(ref _totalSamplesProcessed, samples.Length);
@@ -911,9 +978,27 @@ namespace MedCompanion.Services.Consultation
                     Log($"Chunk REJETÉ (trop court : {durationMs}ms < {MinAudioDurationMs}ms)");
                     return;
                 }
-                if (rms < SegmentRmsThreshold)
+                // Jugé sur le passage le plus fort, pas sur la moyenne : un morceau finit toujours par
+                // 2,5 s de silence (c'est ce qui le coupe), qui diluaient une phrase courte. Mesuré le
+                // 24/10/2026 avec le micro Amazon : « Salut » ou une question brève tombaient à
+                // RMS 0,008-0,014 en moyenne et étaient jetés, alors que la voix est à ~0,05.
+                // Depuis le soir du 24/10 : Silero tranche s'il est chargé — il reconnaît une voix
+                // douce ou lointaine que le seuil de volume jetait (constaté au réveil par « Élise » :
+                // voix à 0,007-0,014, sous le seuil de 0,02), et ne prend pas un bruit fort pour une voix.
+                var msVoix = MedCompanion.Services.Voice.DetecteurTour.MsDeParole(samples);
+                if (msVoix >= 0)
                 {
-                    Log($"Chunk REJETÉ (trop silencieux : RMS={rms:F4} < {SegmentRmsThreshold})");
+                    if (msVoix < 150)
+                    {
+                        Log($"Chunk REJETÉ (pas de voix selon Silero : {msVoix} ms)");
+                        return;
+                    }
+                    Log($"Chunk gardé : {msVoix} ms de voix (Silero)");
+                }
+                var rmsParole = RmsParole(samples);
+                if (msVoix < 0 && rmsParole < SegmentRmsThreshold)
+                {
+                    Log($"Chunk REJETÉ (trop silencieux : RMS parole={rmsParole:F4}, moyenne={rms:F4} < {SegmentRmsThreshold})");
                     return;
                 }
             }
@@ -1015,6 +1100,35 @@ namespace MedCompanion.Services.Consultation
 
         private static string Truncate(string s, int len) =>
             string.IsNullOrEmpty(s) ? "" : (s.Length <= len ? s : s.Substring(0, len) + "…");
+
+        private int _relectureEnCours;
+
+        /// <summary>
+        /// Relecture express de quelques secondes d'audio (16 kHz, −1..1), hors session : la
+        /// contre-vérification du prénom « Élise » (poste de Med). Null si Whisper n'est pas chargé,
+        /// est en dictée, ou relit déjà — on ne partage jamais le moteur entre deux usages.
+        /// </summary>
+        public async Task<string?> RelireAsync(float[] echantillons)
+        {
+            if (IsActive || !_whisperInitialized || _processor == null) return null;
+            if (Interlocked.CompareExchange(ref _relectureEnCours, 1, 0) != 0) return null;
+            try
+            {
+                CancelIdleUnload();
+                var texte = await TranscribeAsync(echantillons);
+                return texte;
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[Whisper] Relecture : {ex.Message}");
+                return null;
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _relectureEnCours, 0);
+                if (!IsActive && !_isDisposed) ScheduleIdleUnload();
+            }
+        }
 
         private async Task<string> TranscribeAsync(float[] samples)
         {
@@ -1134,6 +1248,21 @@ namespace MedCompanion.Services.Consultation
             for (int i = 0; i < samples.Length; i++)
                 samples[i] = BitConverter.ToInt16(buffer, i * 2) / 32768f;
             return samples;
+        }
+
+        /// <summary>RMS de la fenêtre de 200 ms la plus forte : le niveau de la voix, silence exclu.</summary>
+        private static float RmsParole(float[] samples)
+        {
+            int n = SampleRate / 5;
+            if (samples.Length <= n) return ComputeRms(samples);
+            double max = 0;
+            for (int debut = 0; debut + n <= samples.Length; debut += n / 2)
+            {
+                double somme = 0;
+                for (int i = debut; i < debut + n; i++) somme += (double)samples[i] * samples[i];
+                max = Math.Max(max, somme / n);
+            }
+            return (float)Math.Sqrt(max);
         }
 
         private static float ComputeRms(float[] samples)

@@ -180,6 +180,18 @@ namespace MedCompanion.Services.LLM
                     .ToDictionary(kv => kv.Key, kv => kv.Value);
             }
             catch { /* réglages illisibles : catalogue vide, comportement d'avant */ }
+            finally
+            {
+                // La secrétaire a toujours un modèle : sans lui, le poste de Med retombait sur
+                // Ollama, arrêté depuis le passage à llama.cpp. Gemma par défaut, modifiable
+                // dans Moteur local comme les autres étapes.
+                if (!_affectations.ContainsKey(EtapesConsultation.EtapeSecretaire))
+                    _affectations[EtapesConsultation.EtapeSecretaire] = new AffectationEtape
+                    {
+                        Provider = EtapesConsultation.SecretaireProviderDefaut,
+                        Model    = EtapesConsultation.SecretaireModeleDefaut
+                    };
+            }
         }
 
         private void Sauver()

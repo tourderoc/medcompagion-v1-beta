@@ -464,10 +464,23 @@ public partial class MainWindow : Window
  
         if (_medAgentService == null)
         {
-            _medAgentService = new MedAgentService(_agentConfigService, _llmFactory, _secureStorageService);
+            _medAgentService = new MedAgentService(_agentConfigService, _llmFactory, _secureStorageService)
+            {
+                // Le poste de Med parle par llama.cpp, sur le modèle de l'étape « Secrétaire »
+                EtapeModeles = _etapeModeles,
+
+                // Élise : sa personnalité, le ton du moment et les faits du jour, recalculés à chaque
+                // message, avec ce que le Docteur a écrit dans sa Mémoire de Med (relue à chaque fois)
+                ConsigneDynamique = () => Services.Journee.EliseConsigne.Construire(
+                    new MedMemoryService().Memory.ToContextString())
+            };
  
             // Initialiser le contrôle Accueil Med avec le service
             AccueilMedContent.Initialize(_medAgentService);
+
+            // Parler à Med avec le Whisper interne, plus avec Handy (16/10/2026)
+            if (_whisperStreamingService != null)
+                AccueilMedContent.UtiliserWhisper(_whisperStreamingService);
  
             System.Diagnostics.Debug.WriteLine("[MainWindow] MedAgentService initialisé");
         }

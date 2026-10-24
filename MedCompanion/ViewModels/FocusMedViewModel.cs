@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Linq;
@@ -19,7 +20,8 @@ namespace MedCompanion.ViewModels
     public class FocusMedViewModel : INotifyPropertyChanged
     {
         private MedAgentService? _medAgentService;
-        private PiperTTSService? _ttsService;
+        /// <summary>Kyutai (en flux, défaut) ou Piper, selon le réglage MoteurVoix.</summary>
+        private IPiperTTSService? _ttsService;
 
         #region INotifyPropertyChanged
 
@@ -149,7 +151,9 @@ namespace MedCompanion.ViewModels
 
         #region Properties - Voice Input
 
-        private bool _isConversationModeEnabled = false;
+        // Toujours actif depuis le 24/10/2026 : Espace et le bouton micro lancent l'écoute directement,
+        // sans « mode » à activer d'abord (source du « parfois ça marche, parfois pas »).
+        private bool _isConversationModeEnabled = true;
         /// <summary>
         /// Mode conversation vocale: Espace déclenche Handy
         /// Séparé de IsMicrophoneEnabled qui contrôle le TTS de Med
@@ -323,7 +327,11 @@ namespace MedCompanion.ViewModels
         /// </summary>
         private void InitializeTTS()
         {
-            _ttsService = new PiperTTSService();
+            // Kyutai (naturelle, choisie le 24/10/2026) sauf si le réglage demande Piper ;
+            // Kyutai retombe de lui-même sur Piper quand il ne peut pas parler.
+            var reglages = AppSettings.Load();
+            _ttsService = reglages.MoteurVoix == "Piper" ? new PiperTTSService() : new KyutaiTTSService();
+            _voixChoisie = reglages.VoixMed;
 
             // Vérifier si Piper est disponible
             TTSAvailable = _ttsService.IsAvailable;
@@ -357,6 +365,197 @@ namespace MedCompanion.ViewModels
                     });
                 };
             }
+        }
+
+        // ── Choix de la voix (Kyutai) ─────────────────────────────────────────
+
+        public sealed record VoixMed(string Id, string Nom);
+
+        /// <summary>Les quatre voix françaises écoutées et retenues par le médecin le 24/10/2026.</summary>
+        public IReadOnlyList<VoixMed> VoixDisponibles { get; } = new[]
+        {
+            new VoixMed("10087_11650_000028-0002", "Voix 1"),
+            new VoixMed("10177_10625_000134-0003", "Voix 2"),
+            new VoixMed("10179_11051_000005-0001", "Voix 3"),
+            new VoixMed("12080_11650_000047-0001", "Voix 4 (préférée)"),
+        };
+
+        public bool ChoixVoixPossible => _ttsService is KyutaiTTSService;
+
+        private string _voixChoisie = "";
+        /// <summary>Changer de voix l'enregistre et la fait entendre aussitôt, pour comparer.</summary>
+        public string VoixChoisie
+        {
+            get => _voixChoisie;
+            set
+            {
+                if (!SetProperty(ref _voixChoisie, value)) return;
+                if (_ttsService is KyutaiTTSService kyutai) kyutai.Voix = value;
+                try
+                {
+                    var r = AppSettings.Load();
+                    r.VoixMed = value;
+                    r.Save();
+                }
+                catch { /* le choix vaut pour la session même s'il n'a pas pu être enregistré */ }
+                _ = SpeakMessageAsync("Bonjour Docteur, voici ma voix.");
+            }
+        }
+
+        /// <summary>Le poste de Med vient de s'afficher : la voix se prépare, la première phrase
+        /// n'attendra pas son chargement.</summary>
+        public void PrechaufferVoix()
+        {
+            if (_ttsService is KyutaiTTSService) _ = KyutaiTTSService.PrechaufferAsync();
+        }
+
+        // ── État du poste (24/10/2026) : micro, transcription, secrétaire, voix ──────────────
+        // Un voyant par maillon, pour voir d'un coup d'œil ce qui est prêt et, quand rien ne
+        // capte, lequel manque. Vert prêt, bleu en action, orange en chargement ou pris ailleurs,
+        // gris en veille (se charge à la demande), rouge en panne.
+
+        private const string Vert = "#4CAF50", Bleu = "#1E88E5", Orange = "#FB8C00", Gris = "#B0BEC5", Rouge = "#E53935";
+
+        private Services.Consultation.WhisperStreamingService? _whisperPoste;
+        private System.Windows.Threading.DispatcherTimer? _minuterieEtat;
+
+        private string _microNom = "—", _microEtat = "", _microCouleur = Gris;
+        public string MicroNom { get => _microNom; private set => SetProperty(ref _microNom, value); }
+        public string MicroEtat { get => _microEtat; private set => SetProperty(ref _microEtat, value); }
+        public string MicroCouleur { get => _microCouleur; private set => SetProperty(ref _microCouleur, value); }
+
+        private int _microNiveau;
+        /// <summary>Niveau du micro pendant l'écoute (0-100, échelle en dB) : la voix doit faire bouger la barre.</summary>
+        public int MicroNiveau { get => _microNiveau; private set => SetProperty(ref _microNiveau, value); }
+
+        private string _transcriptionEtat = "", _transcriptionCouleur = Gris;
+        public string TranscriptionEtat { get => _transcriptionEtat; private set => SetProperty(ref _transcriptionEtat, value); }
+        public string TranscriptionCouleur { get => _transcriptionCouleur; private set => SetProperty(ref _transcriptionCouleur, value); }
+
+        private string _secretaireEtat = "", _secretaireCouleur = Gris;
+        public string SecretaireEtat { get => _secretaireEtat; private set => SetProperty(ref _secretaireEtat, value); }
+        public string SecretaireCouleur { get => _secretaireCouleur; private set => SetProperty(ref _secretaireCouleur, value); }
+
+        private string _voixEtat = "", _voixCouleur = Gris;
+        public string VoixEtat { get => _voixEtat; private set => SetProperty(ref _voixEtat, value); }
+        public string VoixCouleur { get => _voixCouleur; private set => SetProperty(ref _voixCouleur, value); }
+
+        /// <summary>Branche les voyants sur le Whisper de l'application et les rafraîchit chaque seconde.</summary>
+        public void SuivreEtatPoste(Services.Consultation.WhisperStreamingService whisper)
+        {
+            _whisperPoste = whisper;
+            whisper.AudioLevelChanged += rms => System.Windows.Application.Current?.Dispatcher.BeginInvoke(() =>
+            {
+                // -60 dB → 0 %, 0 dB → 100 % ; la voix au micro Amazon tourne vers -27 dB (~55 %).
+                var db = 20 * Math.Log10(Math.Max(rms, 1e-6));
+                MicroNiveau = IsVoiceRecording ? (int)Math.Clamp((db + 60) / 60 * 100, 0, 100) : 0;
+            });
+
+            _minuterieEtat ??= new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            _minuterieEtat.Tick -= RafraichirEtatPoste;
+            _minuterieEtat.Tick += RafraichirEtatPoste;
+            _minuterieEtat.Start();
+            RafraichirEtatPoste(null, EventArgs.Empty);
+        }
+
+        private int _tourMicro;
+        private void RafraichirEtatPoste(object? sender, EventArgs e)
+        {
+            try
+            {
+                var w = _whisperPoste;
+
+                // Micro : la liste Windows ne se relit que toutes les 5 s (branchement, débranchement).
+                if (_tourMicro++ % 5 == 0)
+                {
+                    var voulu = AppSettings.Load().MicrophoneDeviceName;
+                    var (index, nom) = Services.Consultation.WhisperStreamingService.ResoudreMicro(voulu);
+                    if (index != null) MicroNom = NomLisibleMicro(nom!);
+                    else if (string.IsNullOrWhiteSpace(voulu)) MicroNom = "Micro par défaut de Windows";
+                    else MicroNom = $"{NomLisibleMicro(voulu)} — non branché";
+                    _microTrouve = index != null || string.IsNullOrWhiteSpace(voulu);
+                }
+                if (!_microTrouve)                    (MicroEtat, MicroCouleur) = ("Introuvable : vérifiez le branchement USB", Rouge);
+                else if (IsVoiceRecording)            (MicroEtat, MicroCouleur) = ("À l'écoute — parlez", Bleu);
+                else if (w?.IsActive == true)         (MicroEtat, MicroCouleur) = ("Pris par une dictée de consultation", Orange);
+                else                                  (MicroEtat, MicroCouleur) = ("Prêt — Espace ou bouton micro", Vert);
+                if (!IsVoiceRecording) MicroNiveau = 0;
+
+                // Transcription : le Whisper de la 3050.
+                var preteTexte = DetecteurTour.Charge ? "Prête · fin de phrase détectée à l'oreille" : "Prête";
+                (TranscriptionEtat, TranscriptionCouleur) = w?.EngineState switch
+                {
+                    null => ("Non branchée", Rouge),
+                    Services.Consultation.WhisperEngineState.Ready     => (preteTexte, Vert),
+                    _ when IsVoiceRecording                            => ("Transcrit", Bleu),
+                    _ when w?.IsActive == true                         => ("Prise par une dictée de consultation", Orange),
+                    Services.Consultation.WhisperEngineState.Recording => (preteTexte, Vert),
+                    Services.Consultation.WhisperEngineState.Loading or
+                    Services.Consultation.WhisperEngineState.Warmup    => ("Chargement du modèle…", Orange),
+                    Services.Consultation.WhisperEngineState.Error     => ("En panne — voir Pilotage", Rouge),
+                    _                                                  => ("En veille — se charge au premier appui", Gris)
+                };
+
+                // Secrétaire : Gemma sur llama.cpp (5060 Ti).
+                var profil = Services.LLM.LlamaCppServerManager.RunningProfile;
+                var gemma = KyutaiVoixServeur.EstGemma(profil);
+                (SecretaireEtat, SecretaireCouleur) = Services.LLM.LlamaCppServerManager.Etat switch
+                {
+                    Services.LLM.EtatMoteurLlm.Genere when IsThinking => ("Réfléchit…", Bleu),
+                    Services.LLM.EtatMoteurLlm.Pret or Services.LLM.EtatMoteurLlm.Genere when gemma
+                        => ("Prête · " + (profil?.ShortName ?? "Gemma"), Vert),
+                    Services.LLM.EtatMoteurLlm.Pret or Services.LLM.EtatMoteurLlm.Genere
+                        => ($"{profil?.ShortName ?? "Autre modèle"} chargé — bascule sur Gemma au premier message", Orange),
+                    Services.LLM.EtatMoteurLlm.Chargement => ("Démarrage du modèle…", Orange),
+                    Services.LLM.EtatMoteurLlm.Erreur     => ("En panne — " + Services.LLM.LlamaCppServerManager.EtatMessage, Rouge),
+                    _                                     => ("En veille — Gemma se charge au premier message", Gris)
+                };
+
+                // Voix : Kyutai (5060 Ti, à côté de Gemma), Piper en secours.
+                if (_ttsService is not KyutaiTTSService)
+                    (VoixEtat, VoixCouleur) = TTSAvailable ? ("Piper (réglage)", Vert) : ("Indisponible", Rouge);
+                else if (!IsMicrophoneEnabled)    (VoixEtat, VoixCouleur) = ("Coupée — réponses écrites seulement", Gris);
+                else if (IsSpeaking)              (VoixEtat, VoixCouleur) = ("Parle", Bleu);
+                else if (KyutaiVoixServeur.EstPret) (VoixEtat, VoixCouleur) = ("Prête · Kyutai", Vert);
+                else if (KyutaiVoixServeur.Demarre) (VoixEtat, VoixCouleur) = ("Démarrage de la voix…", Orange);
+                else if (!gemma)                  (VoixEtat, VoixCouleur) = ("En attente de Gemma — Piper en secours", Gris);
+                else                              (VoixEtat, VoixCouleur) = ("En veille — Piper en secours", Gris);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[EtatPoste] {ex.Message}");
+            }
+        }
+
+        private bool _microTrouve = true;
+
+        // ── Réveil par le prénom ──────────────────────────────────────────────
+
+        private bool _reveilPrenom = AppSettings.Load().ReveilPrenom;
+        /// <summary>Dire « Élise » ouvre l'écoute. Enregistré dans les réglages.</summary>
+        public bool ReveilPrenom
+        {
+            get => _reveilPrenom;
+            set
+            {
+                if (!SetProperty(ref _reveilPrenom, value)) return;
+                try { var r = AppSettings.Load(); r.ReveilPrenom = value; r.Save(); } catch { }
+            }
+        }
+
+        private string _reveilEtat = "", _reveilCouleur = Gris;
+        public string ReveilEtat { get => _reveilEtat; set => SetProperty(ref _reveilEtat, value); }
+        public string ReveilCouleur { get => _reveilCouleur; set => SetProperty(ref _reveilCouleur, value); }
+
+        /// <summary>Posé par le contrôle, qui tient la veille.</summary>
+        public void AfficherReveil(string etat, bool actif, bool panne = false)
+            => (ReveilEtat, ReveilCouleur) = (etat, panne ? Rouge : actif ? Vert : Gris);
+
+        /// <summary>« Microphone (2- Amazon USB Streaming Mic) » → « Amazon USB Streaming Mic ».</summary>
+        private static string NomLisibleMicro(string nom)
+        {
+            var n = System.Text.RegularExpressions.Regex.Replace(nom, @"^.*?\(\s*(\d+-\s*)?", "");
+            return n.TrimEnd(')', ' ').Trim();
         }
 
         // Message en cours de streaming (pour mise à jour en temps réel)

@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -18,9 +19,12 @@ namespace MedCompanion.Views.Consultation
     public partial class FocusMedControl : UserControl
     {
         private FocusMedViewModel? _viewModel;
-        private HandyVoiceInputService? _voiceInputService;
+        /// <summary>L'écoute du poste : le Whisper interne, fourni par la fenêtre principale
+        /// (UtiliserWhisper). Handy, l'ancienne application externe, est retiré du poste le 24/10/2026.</summary>
+        private WhisperVoiceInputService? _ecoute;
         private SilenceDetector? _silenceDetector;
         private MedAvatarService? _avatarService;
+        private bool _envoiEnCours;
 
         public FocusMedControl()
         {
@@ -35,6 +39,15 @@ namespace MedCompanion.Views.Consultation
 
             // Initialiser le service Avatar
             InitializeAvatarService();
+
+            // La voix et la transcription se préparent dès que le poste de Med s'affiche :
+            // le premier mot, dans un sens comme dans l'autre, n'attend pas un chargement.
+            IsVisibleChanged += (_, e) =>
+            {
+                if (e.NewValue is not true) return;
+                (_viewModel ?? DataContext as FocusMedViewModel)?.PrechaufferVoix();
+                _ = _ecoute?.PrechargerAsync();
+            };
         }
 
         /// <summary>
@@ -106,66 +119,241 @@ namespace MedCompanion.Views.Consultation
             }
         }
 
+        // ── Parler à Med ──────────────────────────────────────────────────────
+        // Revu en entier le 24/10/2026 (« parfois ça capte, parfois non ») : un seul geste,
+        // Espace ou le bouton micro, qui ouvre l'écoute puis la ferme et envoie. Plus de « mode
+        // conversation » à activer d'abord, plus d'application externe (Handy). La pause de 4 s
+        // sans nouveau texte ferme aussi l'écoute et envoie.
+
         /// <summary>
-        /// Initialise les services de saisie vocale (Handy + détection silence)
+        /// Initialise la détection de fin de parole (le texte ne bouge plus)
         /// </summary>
         private void InitializeVoiceServices()
         {
-            // Service Handy pour STT
-            _voiceInputService = new HandyVoiceInputService();
-            _voiceInputService.Hotkey = "Ctrl+Shift+H"; // Raccourci par défaut, configurable
+            // Whisper rend le texte par segments, à chaque pause : une phrase dite d'une traite
+            // peut rester plus de 2 s sans nouveau texte. 4 s évite de couper en pleine phrase ;
+            // Espace termine tout de suite.
+            _silenceDetector = new SilenceDetector { SilenceDelayMs = 4000 };
+            _silenceDetector.SilenceDetected += (s, text) =>
+                Dispatcher.InvokeAsync(async () => await TerminerEcouteAsync());
+        }
 
-            _voiceInputService.RecordingStarted += (s, e) =>
+        /// <summary>
+        /// Branche l'écoute sur le Whisper interne (celui de la dictée des consultations) et les
+        /// voyants du poste sur son état. Le texte transcrit arrive directement dans la saisie.
+        /// </summary>
+        public void UtiliserWhisper(Services.Consultation.WhisperStreamingService whisper)
+        {
+            _ecoute = new WhisperVoiceInputService(whisper);
+
+            _ecoute.TexteRecu += texte => Dispatcher.Invoke(() =>
             {
-                Dispatcher.Invoke(() =>
+                if (_viewModel == null) return;
+                var actuel = _viewModel.InputText ?? "";
+                _viewModel.InputText = actuel.Length == 0 || actuel.EndsWith(" ")
+                    ? actuel + texte.TrimStart()
+                    : actuel + " " + texte.TrimStart();
+            });
+            _ecoute.Occupe += (_, _) => Dispatcher.Invoke(() =>
+                Annoncer("Le micro est pris par une dictée de consultation : arrêtez-la d'abord."));
+            _ecoute.Echec += raison => Dispatcher.Invoke(() =>
+                Annoncer("Le micro ne s'est pas ouvert : " + raison));
+
+            _ecoute.RecordingStarted += (s, e) => Dispatcher.Invoke(() =>
+            {
+                if (_viewModel != null)
                 {
-                    if (_viewModel != null)
-                    {
-                        _viewModel.IsVoiceRecording = true;
-                        _viewModel.VoiceStatusText = "Parlez...";
-                    }
-                    // Démarrer la détection de silence
+                    _viewModel.IsVoiceRecording = true;
+                    _viewModel.VoiceStatusText = "";
+                }
+                // La détection par le texte (4 s sans nouveau mot) ne sert plus qu'en secours, sans
+                // les modèles de fin de phrase : elle coupait aussi une phrase longue dite d'une traite.
+                if (_ecoute?.FinDeParoleAuto != true)
                     _silenceDetector?.Start(_viewModel?.InputText ?? "");
-                });
-            };
-
-            _voiceInputService.RecordingStopped += (s, e) =>
+            });
+            _ecoute.FinDeParole += () =>
+                Dispatcher.InvokeAsync(async () => await TerminerEcouteAsync());
+            _ecoute.RecordingStopped += (s, e) => Dispatcher.Invoke(() =>
             {
-                Dispatcher.Invoke(async () =>
-                {
-                    if (_viewModel != null)
-                    {
-                        _viewModel.IsVoiceRecording = false;
-                        _viewModel.VoiceStatusText = "";
+                _silenceDetector?.Stop();
+                if (_viewModel != null) _viewModel.IsVoiceRecording = false;
+            });
 
-                        // Si l'envoi auto est activé et qu'on est en mode conversation
-                        if (_viewModel.AutoSendVoiceMessage && _viewModel.IsConversationModeEnabled)
-                        {
-                            await WaitForTextStabilityAndSendAsync();
-                        }
-                    }
-                    _silenceDetector?.Stop();
-                });
-            };
+            _viewModel?.SuivreEtatPoste(whisper);
+            if (IsVisible) _ = _ecoute.PrechargerAsync();
 
-            // Détecteur de silence
-            _silenceDetector = new SilenceDetector();
-            _silenceDetector.SilenceDelayMs = 2000; // 2 secondes de silence
+            // Veille du prénom : réévaluée deux fois par seconde (poste affiché, micro libre…).
+            _veille.Entendu += () => Dispatcher.InvokeAsync(async () => await ReveilAsync());
+            _minuterieVeille = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+            _minuterieVeille.Tick += (_, _) => MettreAJourVeille();
+            _minuterieVeille.Start();
+        }
 
-            _silenceDetector.SilenceDetected += async (s, text) =>
+        // ── Réveil par le prénom (24/10/2026) ─────────────────────────────────
+        // Un détecteur dédié, sur le processeur (DetecteurPrenom), écoute en tâche de fond ; rien
+        // n'est enregistré ni transcrit tant que « Élise » n'est pas dit. Une première version, le
+        // matin même, faisait guetter le prénom par Whisper : trop lente, retirée.
+
+        private readonly EcoutePrenom _veille = new();
+        private System.Windows.Threading.DispatcherTimer? _minuterieVeille;
+        private bool _reveilEnCours;
+
+        private void MettreAJourVeille()
+        {
+            var vm = _viewModel;
+            if (vm == null || _ecoute == null) return;
+            try
             {
-                await Dispatcher.InvokeAsync(async () =>
-                {
-                    // Arrêter l'enregistrement Handy
-                    if (_viewModel?.IsVoiceRecording == true)
-                    {
-                        await _voiceInputService.StopRecordingAsync();
-                    }
+                string etat; bool panne = false;
+                bool voulu = false;
+                if (!vm.ReveilPrenom) etat = "Désactivé — Espace ou bouton micro";
+                else if (!DetecteurPrenom.Disponible) { etat = "Modèle du prénom introuvable (M:\\whisper\\tour)"; panne = true; }
+                else if (!IsVisible) etat = "En pause hors du poste de Med";
+                else if (_ecoute.IsRecording || _ecoute.Demarre) etat = "En pause pendant que vous parlez";
+                else if (vm.IsSpeaking) etat = "En pause pendant qu'Élise parle";
+                else if (_ecoute.WhisperOccupe) etat = "En pause : dictée de consultation en cours";
+                else { voulu = true; etat = "À l'écoute du prénom"; }
 
-                    // On ne déclenche plus l'envoi ici directement car RecordingStopped 
-                    // ou ToggleHandyForConversationAsync vont s'en charger avec une attente de stabilité
-                });
-            };
+                if (voulu && !_veille.Active)
+                {
+                    var r = AppSettings.Load();
+                    _veille.Seuil = r.ReveilSeuil;
+                    _veille.Demarrer(Services.Consultation.WhisperStreamingService.ResoudreMicro(r.MicrophoneDeviceName).Index);
+                    if (!_veille.Active) { etat = "Le micro ne s'ouvre pas pour la veille"; panne = true; }
+                }
+                else if (!voulu && _veille.Active && !_reveilEnCours)
+                {
+                    _veille.Arreter();
+                }
+                vm.AfficherReveil(etat, _veille.Active, panne);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[Veille] {ex.Message}");
+            }
+        }
+
+        /// <summary>« Élise » entendu : l'écoute s'ouvre comme avec Espace, et ce qui a été dit
+        /// depuis le prénom passe en tête de la transcription.</summary>
+        private async Task ReveilAsync()
+        {
+            if (_ecoute == null || _viewModel == null || _ecoute.IsRecording || _reveilEnCours) return;
+            _reveilEnCours = true;
+            try
+            {
+                // Contre-vérification : le petit détecteur se trompe parfois (une voix, un mot
+                // proche). Whisper, déjà chargé, relit les 2,5 s qui contiennent le prénom ; l'écoute
+                // ne s'ouvre que s'il y entend « Élise ». Une fausse alerte reste ainsi invisible.
+                // Volume remonté avant la relecture : un « Élise » dit à voix basse était entendu par
+                // le détecteur mais mal lu par Whisper, et écarté (journal du 24/10 au soir).
+                var son = _veille.DernierPrenom;
+                var crete = son.Length == 0 ? 0f : son.Max(Math.Abs);
+                if (crete > 1e-4f && crete < 0.5f) son = son.Select(v => v * (0.5f / crete)).ToArray();
+                var texte = await _ecoute.RelireAsync(son);
+                var confirme = texte == null || ContientPrenom(texte);   // Whisper indisponible : on fait confiance
+                JournalReveil(confirme, texte);
+                if (!confirme)
+                {
+                    _veille.PrendreSuite();
+                    return;
+                }
+
+                await BasculerEcouteAsync();
+                var suite = _veille.PrendreSuite();
+                if (_ecoute.IsRecording) _ecoute.AjouterPreambule(suite);
+            }
+            finally
+            {
+                _reveilEnCours = false;
+                MettreAJourVeille();
+            }
+        }
+
+        /// <summary>« Élise » et ses transcriptions approchées (Elise, Élyse, Lise, Hélise…), mais pas « église ».</summary>
+        private static bool ContientPrenom(string texte)
+        {
+            var t = new string(texte.Normalize(System.Text.NormalizationForm.FormD)
+                .Where(c => System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.NonSpacingMark)
+                .ToArray()).ToLowerInvariant();
+            return System.Text.RegularExpressions.Regex.IsMatch(t, @"\b(h?e?l[iy][sz]e?s?|eliza?)\b");
+        }
+
+        /// <summary>Une ligne par alerte, confirmée ou écartée, sans son : pour régler le seuil à l'usage.</summary>
+        private static void JournalReveil(bool confirme, string? texte)
+        {
+            try
+            {
+                var dossier = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MedCompanion", "logs");
+                var mots = texte?.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length ?? 0;
+                System.IO.File.AppendAllText(System.IO.Path.Combine(dossier, "reveil.log"),
+                    confirme
+                        ? $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} CONFIRMÉ « {texte ?? "(Whisper indisponible)"} »{Environment.NewLine}"
+                        // Le texte d'une fausse alerte peut être un bout de consultation : écrit seulement
+                        // s'il tient en 3 mots au plus (temporaire, 24/10 : comprendre ce que Whisper lit
+                        // à la place d'un « Élise » dit à voix basse).
+                        : mots <= 3
+                            ? $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} écarté « {texte} »{Environment.NewLine}"
+                            : $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} écarté ({mots} mots){Environment.NewLine}");
+            }
+            catch { }
+        }
+
+        /// <summary>Un message bref sous les voyants du poste (micro pris, micro fermé…).</summary>
+        private void Annoncer(string message)
+        {
+            if (_viewModel != null) _viewModel.VoiceStatusText = message;
+        }
+
+        /// <summary>Espace ou bouton micro : ouvre l'écoute, ou la ferme et envoie. Si Élise
+        /// parle, on la coupe et on prend la parole.</summary>
+        private async Task BasculerEcouteAsync()
+        {
+            if (_viewModel == null) return;
+            if (_ecoute == null)
+            {
+                Annoncer("La transcription n'est pas encore branchée.");
+                return;
+            }
+
+            try
+            {
+                if (_ecoute.IsRecording)
+                {
+                    await TerminerEcouteAsync();
+                    return;
+                }
+
+                if (_viewModel.IsSpeaking) await _viewModel.StopSpeakingAsync();
+                _viewModel.VoiceStatusText = "";
+                InputTextBox.Focus();
+                await _ecoute.StartRecordingAsync();
+            }
+            catch (Exception ex)
+            {
+                Annoncer("Le micro ne s'est pas ouvert : " + ex.Message);
+            }
+        }
+
+        /// <summary>Ferme l'écoute (la fin de l'audio est encore transcrite) puis envoie le texte.</summary>
+        private async Task TerminerEcouteAsync()
+        {
+            if (_ecoute == null || _viewModel == null || !_ecoute.IsRecording || _envoiEnCours) return;
+            _envoiEnCours = true;
+            try
+            {
+                await _ecoute.StopRecordingAsync();
+                if (!string.IsNullOrWhiteSpace(_viewModel.InputText)
+                    && _viewModel.SendMessageCommand.CanExecute(null))
+                    _viewModel.SendMessageCommand.Execute(null);
+            }
+            catch (Exception ex)
+            {
+                Annoncer("Arrêt du micro : " + ex.Message);
+            }
+            finally
+            {
+                _envoiEnCours = false;
+            }
         }
 
         /// <summary>
@@ -200,36 +388,22 @@ namespace MedCompanion.Views.Consultation
         }
 
         /// <summary>
-        /// Gère les raccourcis clavier (Enter pour envoyer, Espace pour conversation vocale)
+        /// Gère les raccourcis clavier (Entrée pour envoyer, Espace pour parler)
         /// </summary>
         private async void FocusMedControl_PreviewKeyDown(object sender, KeyEventArgs e)
         {
-            // Mode conversation vocale: Espace toggle Handy si mode conversation activé
-            if (e.Key == Key.Space && _viewModel?.IsConversationModeEnabled == true)
+            if (e.Key == Key.Space && _viewModel != null)
             {
-                var isRecording = _viewModel.IsVoiceRecording;
-                var isSpeaking = _viewModel.IsSpeaking;
+                var ecoute = _ecoute?.IsRecording == true;
 
-                // Si Med parle: l'interrompre et démarrer l'enregistrement (prise de parole)
-                if (isSpeaking && !isRecording)
-                {
-                    e.Handled = true;
-                    await _viewModel.StopSpeakingAsync();
-                    await ToggleHandyForConversationAsync(); // Démarre Handy
+                // Un message est en cours de frappe : Espace écrit un espace, il ne touche pas au micro
+                if (!ecoute && !_viewModel.IsSpeaking && !string.IsNullOrWhiteSpace(_viewModel.InputText))
                     return;
-                }
 
-                // Si en enregistrement: toujours arrêter et envoyer (priorité absolue)
-                if (isRecording)
-                {
-                    e.Handled = true;
-                    await ToggleHandyForConversationAsync();
-                    return;
-                }
-
-                // Si pas en enregistrement: démarrer (le focus est normalement déjà géré)
                 e.Handled = true;
-                await ToggleHandyForConversationAsync();
+                // Espace maintenue : la répétition du clavier ouvrait et fermait le micro en rafale.
+                if (e.IsRepeat) return;
+                await BasculerEcouteAsync();
                 return;
             }
 
@@ -241,81 +415,6 @@ namespace MedCompanion.Views.Consultation
                     _viewModel.SendMessageCommand.Execute(null);
                     e.Handled = true;
                 }
-            }
-        }
-
-        /// <summary>
-        /// Toggle Handy pour le mode conversation vocale
-        /// Si arrêt -> attend la transcription et envoie automatiquement
-        /// </summary>
-        private async Task ToggleHandyForConversationAsync()
-        {
-            if (_voiceInputService == null || _viewModel == null) return;
-
-            try
-            {
-                var wasRecording = _viewModel.IsVoiceRecording;
-
-                // Focus sur le TextBox pour Handy
-                InputTextBox.Focus();
-                await Task.Delay(50);
-
-                // Toggle Handy
-                await _voiceInputService.ToggleRecordingAsync();
-
-                // L'envoi automatique est maintenant géré par l'événement RecordingStopped
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"[Conversation] Erreur: {ex.Message}");
-            }
-        }
-
-        /// <summary>
-        /// Attend que le texte dans le TextBox ne change plus (injection Handy finie)
-        /// puis envoie le message automatiquement
-        /// </summary>
-        private async Task WaitForTextStabilityAndSendAsync()
-        {
-            if (_viewModel == null) return;
-
-            try
-            {
-                string lastText = _viewModel.InputText;
-                int stableCount = 0;
-                int maxWaitIterations = 20; // Max 4 secondes (20 * 200ms)
-
-                // Attendre que le texte se stabilise
-                for (int i = 0; i < maxWaitIterations; i++)
-                {
-                    await Task.Delay(200);
-                    
-                    if (_viewModel.InputText == lastText && !string.IsNullOrWhiteSpace(lastText))
-                    {
-                        stableCount++;
-                        // Si stable pendant 2 itérations (400ms) sans changement
-                        if (stableCount >= 2) break;
-                    }
-                    else
-                    {
-                        lastText = _viewModel.InputText;
-                        stableCount = 0;
-                    }
-                }
-
-                // Envoyer automatiquement si du texte est présent
-                if (!string.IsNullOrWhiteSpace(_viewModel.InputText))
-                {
-                    if (_viewModel.SendMessageCommand.CanExecute(null))
-                    {
-                        System.Diagnostics.Debug.WriteLine($"[Conversation] Envoi auto (stable): \"{_viewModel.InputText}\"");
-                        _viewModel.SendMessageCommand.Execute(null);
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"[Stability] Erreur: {ex.Message}");
             }
         }
 
@@ -351,31 +450,11 @@ namespace MedCompanion.Views.Consultation
         }
 
         /// <summary>
-        /// Gère le clic sur le bouton micro chat (active/désactive le mode conversation)
-        /// Déclenche aussi Handy directement si on l'active (One-Click)
+        /// Bouton micro de la saisie : un clic pour parler, un second pour envoyer (comme Espace).
         /// </summary>
         private async void VoiceInputButton_Click(object sender, RoutedEventArgs e)
         {
-            if (_viewModel == null) return;
-
-            // Toggle le mode conversation
-            _viewModel.IsConversationModeEnabled = !_viewModel.IsConversationModeEnabled;
-
-            if (_viewModel.IsConversationModeEnabled)
-            {
-                // Donner le focus au TextBox
-                InputTextBox.Focus();
-                _viewModel.VoiceStatusText = "Appuyez sur Espace pour parler";
-            }
-            else
-            {
-                _viewModel.VoiceStatusText = "";
-                // Si on désactive alors qu'on enregistrait, on arrête
-                if (_viewModel.IsVoiceRecording)
-                {
-                    await ToggleHandyForConversationAsync();
-                }
-            }
+            await BasculerEcouteAsync();
         }
 
         /// <summary>
@@ -387,28 +466,6 @@ namespace MedCompanion.Views.Consultation
             if (_silenceDetector?.IsActive == true && sender is TextBox textBox)
             {
                 _silenceDetector.UpdateText(textBox.Text);
-            }
-        }
-
-        /// <summary>
-        /// Configure le raccourci clavier Handy
-        /// </summary>
-        public void SetHandyHotkey(string hotkey)
-        {
-            if (_voiceInputService != null)
-            {
-                _voiceInputService.Hotkey = hotkey;
-            }
-        }
-
-        /// <summary>
-        /// Configure le délai de silence
-        /// </summary>
-        public void SetSilenceDelay(int delayMs)
-        {
-            if (_silenceDetector != null)
-            {
-                _silenceDetector.SilenceDelayMs = delayMs;
             }
         }
 

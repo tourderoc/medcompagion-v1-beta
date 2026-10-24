@@ -44,6 +44,22 @@ namespace MedCompanion
         // Modèle Whisper sélectionné ("Medium" | "LargeV3")
         public string WhisperModel { get; set; } = "Medium";
 
+        /// <summary>Voix de Med : « Kyutai » (naturelle, sur la carte du moteur de langage, choisie
+        /// le 24/10/2026) ou « Piper » (l'ancienne, sur le processeur). Piper reste le secours.</summary>
+        public string MoteurVoix { get; set; } = "Kyutai";
+
+        /// <summary>Dossier du serveur de voix Kyutai : venv Python, modèles (hf), serveur_voix.py.</summary>
+        public string VoixKyutaiDir { get; set; } = @"N:\PosteTravail\essai-voix";
+
+        /// <summary>Voix Kyutai choisie (identifiant CML-TTS). Défaut : celle que le médecin préfère.</summary>
+        public string VoixMed { get; set; } = "12080_11650_000047-0001";
+
+        /// <summary>Poste de Med : dire « Élise » ouvre l'écoute, comme Espace (détecteur dédié, sur le processeur).</summary>
+        public bool ReveilPrenom { get; set; } = true;
+
+        /// <summary>Seuil du détecteur de prénom (0-1) : plus haut, moins de fausses alertes (Whisper les écarte de toute façon), plus de prénoms manqués. 0,6 depuis le 24/10 au soir (0,85 obligeait à élever la voix) ; avec le gain automatique de la veille.</summary>
+        public float ReveilSeuil { get; set; } = 0.6f;
+
         /// <summary>Dossier des modèles Whisper (ggml-*.bin). Vide = dossier de l'application dans
         /// AppData, où Med télécharge ses modèles — utile sur un poste neuf. Renseigné, c'est la seule
         /// source : aucun autre dossier n'est consulté. Lu au démarrage de l'application.</summary>

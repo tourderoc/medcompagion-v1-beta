@@ -2945,12 +2945,15 @@ namespace MedCompanion.ViewModels
             {
                 _whisperService = whisperService;
                 _whisperService.StatusChanged         += msg  => Dispatch(() => ExtractionStatus = msg);
+                // Le Whisper est partagé avec le poste de Med (WhisperVoiceInputService) : seul ce
+                // que la consultation a elle-même lancé entre dans sa transcription.
                 _whisperService.TextAppended          += text => Dispatch(() =>
                 {
+                    if (!IsRecording) return;
                     if (IsSuiviMode) Suivi.Transcription += text;
                     else             TranscriptionInput  += text;
                 });
-                _whisperService.SessionResetRequested += ()   => Dispatch(ResetDictationSession);
+                _whisperService.SessionResetRequested += ()   => Dispatch(() => { if (IsRecording) ResetDictationSession(); });
                 _whisperService.EngineStateChanged    += st   => Dispatch(() => WhisperState = st);
                 _whisperService.AudioLevelChanged     += lvl  => Dispatch(() => MicLevelPct = Math.Min(100, (int)(lvl * 600)));
                 _whisperService.BatchProgressChanged  += pct  => Dispatch(() =>
@@ -3470,28 +3473,39 @@ namespace MedCompanion.ViewModels
             AvailableMicrophones = new System.Collections.ObjectModel.ObservableCollection<string>(
                 mics.Select(m => m.Name));
 
-            // Si le micro sauvegardé n'est plus détecté (débranché), on retombe sur le défaut système
-            // sans écraser le réglage sauvegardé (il peut être rebranché plus tard).
-            if (!string.IsNullOrEmpty(_selectedMicrophoneName) && !AvailableMicrophones.Contains(_selectedMicrophoneName))
-                return;
+            // Le micro retenu est reconnu par son nom RÉEL, sans le numéro que Windows y glisse :
+            // « Microphone (5- Amazon USB Strea » enregistré, « Microphone (2- Amazon USB Streaming
+            // Mic) » aujourd'hui — l'égalité stricte échouait, et Med retombait sur le premier micro de
+            // la liste, la caméra CZUR (232 sessions sur ~310 dans les journaux, constaté le 24/10/2026).
+            var voulu = _selectedMicrophoneName;
+            if (string.IsNullOrEmpty(voulu)) voulu = AppSettings.Load().MicrophoneDeviceName;
 
-            if (string.IsNullOrEmpty(_selectedMicrophoneName) && AvailableMicrophones.Count > 0)
+            var trouve = TrouverMicro(AvailableMicrophones, voulu);
+            if (trouve == null)
             {
-                var saved = AppSettings.Load().MicrophoneDeviceName;
-                _selectedMicrophoneName = !string.IsNullOrEmpty(saved) && AvailableMicrophones.Contains(saved)
-                    ? saved
-                    : AvailableMicrophones[0];
+                // Le micro retenu n'est pas branché : défaut système, sans écraser le réglage
+                // (il peut être rebranché plus tard).
+                if (string.IsNullOrEmpty(voulu) && AvailableMicrophones.Count > 0)
+                {
+                    _selectedMicrophoneName = AvailableMicrophones[0];
+                    OnPropertyChanged(nameof(SelectedMicrophoneName));
+                }
+            }
+            else if (trouve != _selectedMicrophoneName)
+            {
+                _selectedMicrophoneName = trouve;   // nom du jour, numéro compris, pour la liste
                 OnPropertyChanged(nameof(SelectedMicrophoneName));
             }
             ApplySelectedMicrophoneToService();
         }
 
+        private static string? TrouverMicro(IEnumerable<string> disponibles, string? voulu) =>
+            WhisperStreamingService.TrouverMicro(disponibles, voulu);
+
         private void ApplySelectedMicrophoneToService()
         {
             if (_whisperService == null || string.IsNullOrEmpty(_selectedMicrophoneName)) return;
-            var mics = WhisperStreamingService.GetAvailableMicrophones();
-            var match = mics.FirstOrDefault(m => m.Name == _selectedMicrophoneName);
-            _whisperService.DeviceNumber = match.Name != null ? match.Index : (int?)null;
+            _whisperService.DeviceNumber = WhisperStreamingService.ResoudreMicro(_selectedMicrophoneName).Index;
         }
 
         // ── Indicateurs visuels enregistrement ────────────────────────────────
@@ -8992,6 +9006,13 @@ source: ""MedCompanion""
                 async _ =>
                 {
                     if (_whisperService == null) return;
+
+                    // Le poste de Med écoute encore (Whisper partagé) : on ne lui coupe pas la parole.
+                    if (_whisperService.IsActive)
+                    {
+                        ExtractionStatus = "Le micro est occupé par le poste de Med — arrêtez-le d'abord.";
+                        return;
+                    }
 
                     // Suspendre immédiatement l'écoute d'ambiance de Med au profit de la dictée
                     if (MedEcouteStatut == MedEcouteEtat.EcouteAmbiance)

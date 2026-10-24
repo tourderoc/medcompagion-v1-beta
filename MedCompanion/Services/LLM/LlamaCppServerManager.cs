@@ -123,6 +123,13 @@ namespace MedCompanion.Services.LLM
         /// </summary>
         public static Func<Task>? LibererVramConcurrente { get; set; }
 
+        /// <summary>
+        /// Appelé juste avant de charger <paramref name="profil"/>, avec le profil : la voix de Med
+        /// (KyutaiVoixServeur) y rend sa mémoire si le modèle à charger n'est pas un Gemma — Qwen
+        /// 27B ne tient pas à côté d'elle sur la 5060 Ti.
+        /// </summary>
+        public static Func<LlamaCppModelProfile, Task>? AvantChargement { get; set; }
+
         private static Process? _process;
         private static readonly SemaphoreSlim _lock = new(1, 1);
 
@@ -477,6 +484,11 @@ namespace MedCompanion.Services.LLM
                 {
                     try { await LibererVramConcurrente(); }
                     catch { /* best-effort : ne doit jamais empêcher le moteur local de démarrer */ }
+                }
+                if (AvantChargement != null)
+                {
+                    try { await AvantChargement(profile); }
+                    catch { /* idem : la voix ne doit jamais bloquer le moteur de langage */ }
                 }
 
                 // Temps passé AVANT de lancer le process : arrêt de l'ancien serveur, port, Ollama. Le

@@ -1,135 +1,111 @@
 # Med compagnon de la journée de travail
 
-Ouvert le 12/10/2026, **rien de codé**. Prolonge le « Chantier C — La journée assistée » de [PLAN_AGENDA_ET_PASSERELLE_DOCTOLIB.md](PLAN_AGENDA_ET_PASSERELLE_DOCTOLIB.md), dont la vision du 26/09 (trois rôles, droit d'interrompre selon le moment) reste valable et n'est pas recopiée ici.
+Ouvert le 12/10/2026, **compacté le 24/10/2026**. Prolonge le « Chantier C — La journée assistée » de [PLAN_AGENDA_ET_PASSERELLE_DOCTOLIB.md](PLAN_AGENDA_ET_PASSERELLE_DOCTOLIB.md), dont la vision du 26/09 (trois rôles, droit d'interrompre selon le moment) reste valable.
 
-## Le besoin, tel que le médecin l'a posé
+## Le besoin
 
-Med doit suivre la journée de travail. Aujourd'hui, une consultation peut commencer ou non, se terminer sans aucune note, et personne ne le remarque. Med tient trois rôles :
+Med suit la journée de travail. Aujourd'hui, une consultation peut se terminer sans note sans que personne le remarque. Med tient **trois rôles, traités l'un après l'autre** (ordre revu le 16/10) :
 
-- **le collègue**, à l'arrivée ;
-- **la secrétaire**, pendant les pauses et entre les consultations : « ce patient est-il là ? », « tu n'as rien écrit pour 14 h » ;
-- **l'interne**, pendant la consultation : discret, quelques messages ou questions.
+1. **La secrétaire, Élise** (nom choisi le 24/10). Elle accueille le médecin le matin sur le **poste de Med** (écran Focus Med), surveille la journée entre les consultations, et fait le récapitulatif du soir.
+2. **Le collègue** : la conversation de fond, quand le médecin a un moment.
+3. **L'interne** : la préparation du dossier, la checklist de fin, l'écoute de fin de consultation, puis de rares messages pendant la consultation.
 
-Il faut aussi rattraper l'information qui tombe hors de la dictée. C'est souvent la phrase sur le pas de la porte : « de toute façon il est adopté ».
+## Les règles (12/10 et 26/09)
 
-## Décisions arrêtées le 12/10/2026
+- **Le moment décide si Med a le droit de parler**, jamais l'importance de ce qu'il a trouvé.
+- **Rien ne s'écrit sans le médecin.** Seulement ce sur quoi il peut agir. Les règles décident, le LLM formule.
+- **Deux mémoires séparées :**
+  - le **registre des passages** (qui, quand, dans quel état), qui s'efface après 6 mois sans venue **et** sans rendez-vous à venir ;
+  - le **dossier patient**, qui porte tout le clinique.
 
-**1. Deux mémoires séparées, jamais mélangées.**
+  Rien de clinique n'entre dans le registre, qui reste couvert par la sauvegarde.
+- **La présence du patient** = une dictée ou une note dans son dossier de 15 min avant à 45 min après le début du rendez-vous. L'ouverture seule du dossier ne compte pas. Un bouton absent / excusé / déplacé l'emporte sur tout. Une note écrite après la fenêtre est « rattrapée ».
+- **L'écoute est bornée par la consultation.** Après l'extraction, le micro reste ouvert jusqu'à la fermeture du dossier. Med propose alors les faits nouveaux avec leur citation. Aucun audio n'est gardé, la transcription est effacée après validation. Le découpage se fait par consultation, pas par tranches de 30 min. Une pancarte en salle d'attente informe les familles.
 
-| | Mémoire de Med — « Registre des passages » | Dossier patient |
+## Le socle — FAIT (12/10)
+
+**Le fil de la journée et le registre des passages**, dans `Services/Journee/` et `Models/Journee/` :
+- **Les états** sont recalculés depuis le disque à chaque lecture.
+- **Les preuves, par priorité :**
+  1. un événement (absent, excusé, déplacé) ;
+  2. une note ou une séance du jour ;
+  3. une écriture ou une dictée pendant la fenêtre, ou Doctolib « Vu » ;
+  4. le statut Doctolib.
+- **Ce qui n'est pas une preuve :** `chat/`, `info_patient/`, `synthese/`, `messages/`, et les fichiers `.json`, `.bak`, `.tmp`.
+- **Le rapprochement agenda → dossier** se fait en mémoire, et seulement s'il est sûr.
+- **Le registre :** `journee/registre_passages.json`, avec seulement des faits.
+- **L'affichage :** une pastille par rendez-vous dans l'agenda, une ligne « Fil du jour », et le bloc « Registre des passages » dans Focus Med.
+- **Mesuré le 12/10 :** 26 rendez-vous, 15 avec note, 4 « aucune trace » vérifiés. Le 09/10, les « venu, pas de note » étaient justes.
+
+## Rôle 1 — Élise, la secrétaire
+
+### Fait
+
+| Quoi | Où | Date |
 |---|---|---|
-| Contenu | Qui est venu, quand, état du rendez-vous (vu / absent / excusé / déplacé / sans note) | Tout le clinique |
-| Rôle | Savoir **de qui** on parle | Savoir **quoi** |
-| Durée | S'efface seule | Permanent |
+| L'agent du poste de Med parle par **llama.cpp** (il passait par Ollama, arrêté, et restait muet). Étape **« Secrétaire »** dans Pilotage > Moteur local, **Gemma 4 12B QAT + MTP** par défaut | `EtapeConsultation.cs`, `MedAgentService.EtapeModeles` | 16/10, validé |
+| On lui parle avec le **Whisper interne**, à la place de l'application Handy. Un seul Whisper, partagé sans mélange avec la consultation. Silence de fin à 4 s, Espace pour envoyer | `WhisperVoiceInputService.cs` | 16/10, validé |
+| **Voix Kyutai TTS** (4 voix françaises au choix, préférée : `12080_11650_000047-0001`) sur la 5060 Ti à côté de Gemma : 3,8 Go, **premier son ~0,85 s en flux**. Arrêtée avant tout chargement d'un modèle autre que Gemma. Piper en secours | `KyutaiVoixServeur.cs`, `KyutaiTTSService.cs`, serveur `N:\PosteTravail\essai-voix\serveur_voix.py` (port 8014, hors ligne) | 24/10, voix validée |
 
-Quand on lui parle d'un patient, Med le reconnaît grâce au registre, puis va lire le dossier. **Aucun contenu clinique n'entre dans le registre.** Le registre reste une donnée de santé : il est couvert par la sauvegarde des données patients, comme les dossiers.
+**Réveil par le prénom : essayé puis retiré le 24/10.** Whisper écoutait en continu sur le poste de Med et jetait tout sauf « Élise ». À l'usage : **trop de latence, pas agréable**. Le médecin revient à Espace et au bouton micro, qui « marchent très bien ». Le code a été retiré, sans réglage ni case résiduels. À ne pas reproposer sans une approche nettement plus rapide (par exemple un détecteur de mot d'éveil dédié, sur le processeur, au lieu de Whisper).
 
-**2. Oubli automatique : 6 mois sans venue ET sans rendez-vous à venir.** La seule durée ne suffit pas : un patient revu tous les 6 mois disparaîtrait juste avant de revenir.
+**Micro du poste « aléatoire » : corrigé le 24/10.** Trois causes. (1) Le micro Amazon n'était plus reconnu depuis mi-septembre (numéro Windows changé) : Med prenait la caméra CZUR. (2) Le filtre anti-hallucination de Whisper jugeait le volume **moyen** du morceau, 2,5 s de silence final compris : une phrase courte (« Salut », une question brève) tombait sous le seuil et était jetée. Il juge maintenant la fenêtre de 200 ms la plus forte. (3) Le bouton basculait un « mode conversation » au lieu d'écouter, la touche Espace maintenue ouvrait et fermait le micro en rafale, et le premier appui attendait le chargement de Whisper. Handy est retiré du poste. Whisper est préchargé à l'affichage. Un panneau « État du poste » montre le micro (nom, état, niveau pendant l'écoute), la transcription, la secrétaire et la voix.
 
-**3. L'écoute est bornée par la consultation, pas par l'horloge.**
-- La dictée et l'extraction gardent leur chemin habituel, rien ne change.
-- **Après l'extraction, le micro reste ouvert** jusqu'à la fermeture du dossier ou l'ouverture du patient suivant.
-- À la fermeture, Med ne retient que les **faits nouveaux, absents de la note**. Il propose chaque fait avec la phrase entendue entre guillemets, et le médecin répond oui ou non. La citation sert à juger les erreurs de Whisper et les erreurs d'attribution (le parent parle-t-il de l'enfant ou de la sœur ?).
-- **Aucun audio n'est conservé.** La transcription est effacée une fois les propositions traitées.
-- Hors consultation, le micro ne s'ouvre que sur demande. L'écoute permanente toute la journée reste écartée tant que ce déclenchement suffit (règle du 26/09).
+**Fin de phrase détectée à l'oreille : faite le 24/10.** Avant, la fin de phrase se déduisait du texte : 4 s sans nouveau mot, après les 2,5 s de silence que Whisper attend lui-même. Maintenant, deux petits modèles libres tournent sur le processeur (`Services/Voice/DetecteurTour.cs`, fichiers dans `M:\whisper\tour`). Silero VAD repère la voix toutes les 32 ms. Smart Turn v3.2 (94 % en français selon l'éditeur) juge à chaque pause de 250 ms si la phrase est finie ; sinon on attend jusqu'à 2 s de silence. Les résultats sont identiques à la référence Python, avec 85 ms par décision. En simulation, le tour se clôt 0,5 à 0,7 s après la dernière syllabe. Sans les modèles, l'ancienne détection reprend. **Étape suivante envisagée : le prénom « Élise » par un détecteur dédié (openWakeWord, entraîné sur nos voix françaises), et non plus par Whisper.**
 
-**4. Le découpage se fait par consultation, pas par tranches fixes de 30 min.** Le cache KV n'est pas un problème : Whisper transcrit au fil de l'eau en texte, et le LLM ne lit ce texte qu'une seule fois, à la fermeture. Trente minutes de parole font environ 8 000 tokens, ce qui est confortable pour Qwen comme pour Gemma. Une tranche fixe couperait une consultation en deux et perdrait le contexte. Les bornes viennent de l'agenda et de l'ouverture ou la fermeture du dossier.
+**Réveil par « Élise », 2e version : 24/10 (le soir), à valider à l'usage.** Le détecteur est dédié et tourne sur le processeur. Whisper n'est plus le guetteur ; il sert seulement à contre-vérifier.
+- **Chaîne.** On utilise openWakeWord (Apache 2.0) : un log-mel, puis une empreinte de 96 nombres toutes les 80 ms, puis un petit classeur `elise.onnx` qui juge les 16 dernières empreintes. Les fichiers sont dans `M:\whisper\tour`. Le code C# (`Services/Voice/DetecteurPrenom.cs`) donne des scores identiques à la référence Python et coûte environ 3,5 % d'un cœur.
+- **Entraînement.** L'atelier est dans `N:\PosteTravail\essai-voix\eveil`. Les exemples sont synthétiques : 70 voix françaises Kyutai et 125 locuteurs Piper MLS. Ils comptent environ 10 600 « Élise », toujours en fin de phrase, et environ 5 700 phrases pièges (église, Lise, Élisa, délice…). Les négatifs comprennent aussi 300 h du corpus ACAV d'openWakeWord et les enregistrements de la pièce. Les mesures portent sur 26 voix jamais vues et sur 10,7 h de son ordinaire jamais entendu.
+- **1er essai : par cœur.** 99 % de rappel à l'entraînement, mais 74 % sur les voix inconnues et 323 fausses alertes par heure. Le 2e essai (oubli aléatoire, fond de voix lointaines, négatifs pesés lourd) est tombé à 46 fausses alertes par heure pour 80 % de rappel. Ce n'est pas assez seul.
+- **Contre-vérification (deux étages).** Quand le détecteur croit entendre le prénom, Whisper, déjà chargé, relit les 2,5 s qui le contiennent (`WhisperStreamingService.RelireAsync`). L'écoute ne s'ouvre que s'il y lit « Élise » ou une forme approchée, jamais « église ». La suite de la phrase, dite pendant ce temps, est gardée et mise en tête de la transcription (`AjouterPreambule`).
+- **Veille.** Elle tourne seulement sur le poste de Med affiché, micro libre. Elle se met en pause pendant que le médecin parle, pendant qu'Élise parle et pendant une dictée de consultation. Rien n'est enregistré. La case « Réveil : dire « Élise » » est dans « État du poste ». Le réglage du seuil est `ReveilPrenomSeuil`.
+- **Journal.** `logs\reveil.log` contient une ligne par alerte. Pour une fausse alerte, on note seulement le nombre de mots, jamais le texte, qui peut venir d'une consultation.
+- **Premiers essais du médecin (24/10 au soir).** Le réveil fonctionne et la conversation est fluide. Deux corrections ont suivi :
+  - la question posée après le réveil était jetée, car la voix arrivait faible (0,007 à 0,014) sous le seuil de volume fixe de 0,02. Le tri des morceaux se fait désormais avec Silero (`DetecteurTour.MsDeParole`, au moins 150 ms de voix), quel que soit le volume. L'écoute attend aussi jusqu'à 6 s que le médecin parle, et la fin du prénom n'est plus prise pour une phrase finie ;
+  - « Élise » à voix basse était entendu par le détecteur mais écarté par Whisper. Le journal montrait « écarté » puis « CONFIRMÉ » 3 s plus tard, quand le médecin répétait plus fort. Le volume est remonté avant la relecture, le seuil passe de 0,85 à 0,6 et un gain automatique précède le détecteur.
+- **Temporaire.** Le journal note le texte des alertes écartées quand il tient en 3 mots au plus, pour comprendre ce que Whisper lit à la place d'« Élise ». À retirer après le bilan.
+- **Bilan prévu vers le 31/10/2026, après une semaine d'usage.** Lire `logs\reveil.log`. Si la voix basse reste mal reconnue, enregistrer une trentaine de « Élise » du médecin et réentraîner.
 
-**5. Information des familles : une pancarte en salle d'attente** indique que la consultation est susceptible d'être enregistrée. Elle est en place selon le médecin.
+- **Le prénom, corrigé le même jour :** « comment tu t'appelles ? » recevait « le programme de Med ». Sa consigne distingue désormais son nom (Élise) de sa nature, dite seulement si on lui demande si elle est une vraie personne.
 
-**6. Règles reprises du 26/09 :**
-- le moment décide si Med a le droit de parler, jamais l'importance de ce qu'il a trouvé ;
-- rien ne s'écrit sans le médecin ;
-- seulement ce sur quoi le médecin peut agir ;
-- les règles décident, le LLM formule.
+### Reste à faire, dans l'ordre proposé le 24/10
 
-## Ce qui existe déjà
+1. **Lui donner sa personnalité et la journée.** Elle se présente comme Élise. À chaque message, elle reçoit les faits du jour, calculés par le code : le fil (qui est passé, qui manque, notes absentes), le registre, les points ouverts des cartes patients. Elle peut alors répondre à « qui vient à 15 h ? » ou « qu'est-ce qui reste d'hier ? », sans rien inventer.
+   > **Fait le 24/10** (`Services/Journee/EliseConsigne.cs`, branché par `MedAgentService.ConsigneDynamique`). La consigne est **reconstruite à chaque message**.
+   >
+   > **La personnalité** suit les choix du médecin : une secrétaire humaine dans le ton, ni trop chaleureuse ni trop sobre, qui dit « Docteur » et vouvoie. Elle parle sans mise en page (c'est lu à voix haute). Elle peut ajouter une seule information utile. Jamais de formules d'assistant, d'invention, d'avis médical, d'action promise qu'elle ne peut pas faire, ni de vie inventée. Six exemples d'échanges donnent le ton.
+   >
+   > **Le moment** est déduit de l'agenda : matin (avant le 1er rendez-vous, un peu plus causante), journée (efficace), soir (point de ce qui reste), jour sans consultation.
+   >
+   > **Les faits du jour :**
+   > - les rendez-vous et leur état d'après le fil ;
+   > - les passages hors agenda ;
+   > - le **prochain patient attendu**, c'est-à-dire le premier pas encore vu, même en retard ;
+   > - ce qui est resté ouvert le dernier jour de consultation.
+   >
+   > **La Mémoire de Med** (cadre de travail, personnalité, notes), jusqu'ici jamais envoyée au modèle, est jointe à la consigne et **prime sur le reste**. C'est là que le médecin ajuste Élise.
+   >
+   > **Pas encore inclus :** les points ouverts des cartes patients.
+2. **L'accueil du matin** au premier déverrouillage de la journée : Med s'ouvre sur le poste de Med, et Élise salue, écrit et dit le programme (rendez-vous, premier patient, ce qui reste d'hier).
+3. **La surveillance de la journée** : un bandeau entre deux consultations (« 15 h — Kylie : aucune trace — absente ? ») avec ses boutons *Écrire la note* / *Absent* / *Excusé* / *Déplacé* / *Il était là*. Il est muet s'il n'y a rien. Pour un dossier incertain, il affiche « dossier à confirmer », jamais « pas de note ».
+4. **Le récapitulatif du soir**, une demi-heure après le dernier rendez-vous : ce qui reste ouvert.
+5. **La capture Doctolib automatique** juste après le déverrouillage, avec vérification de la date affichée avant toute lecture.
+6. **Le réveil à 8 h 20** : une tâche planifiée Windows. Le poste sait se réveiller (S3, minuteurs autorisés). Le mot de passe reste.
 
-- **Agenda** : `Models/Agenda/RendezVous.cs`, stocké dans `agenda/<aaaa-mm>.json`. Le fichier porte déjà `Statut` (tel que Doctolib l'écrit), `HeureDepart` (fin réelle relevée par Doctolib, donc la preuve qu'une consultation a eu lieu), ainsi que `Dossier` et `Certitude` pour le rapprochement.
-- **Rapprochement agenda → dossier** : `Services/Agenda/AgendaRapprochementService.cs`, avec trois verdicts. Med ne devine pas.
-- **Événements de dossier** : `CreerEvenementDossierAsync` dans `ConsultationModeViewModel` (absent, excusé, RDV déplacé, note de liaison).
-- **Mémoire de Med** : `Models/MedMemoryBlock.cs` et `Services/MedMemoryService.cs`. Il y a trois blocs de **texte libre** injectés dans le prompt. Le registre ne sera pas un quatrième bloc de texte : ce sont des **données structurées**, seulement affichées sous forme de bloc.
-- **Dictée** : `Services/Consultation/WhisperStreamingService.cs`, avec capture continue, `StartAsync` / `StopAsync` et l'événement `SegmentReady`. Whisper reste chargé en permanence depuis le 26/09.
+## Rôle 2 — Le collègue (à faire)
 
-## Les étapes
+Il raconte **la journée du médecin** à partir du fil, du registre et des cartes. Les faits viennent du code, le ton du LLM. Ses conversations rempliront « Mon cadre de travail » et « Personnalité de Med ».
 
-### Étape 1 — Le fil de la journée et le registre des passages
-C'est la base de tout le reste.
+## Rôle 3 — L'interne (à faire)
 
-> **Codée le 12/10/2026, à valider à l'usage.**
->
-> - `Services/Journee/JourneeService.cs` et `Models/Journee/FilDuJour.cs`.
-> - Les états sont **recalculés depuis le disque** à chaque lecture. Une note écrite le soir corrige d'elle-même la consultation de 14 h.
->
-> **Les preuves, par ordre de priorité :**
-> 1. événement absent, excusé ou déplacé ;
-> 2. note ou séance datée du jour (la date vient du nom du fichier) ;
-> 3. fichier écrit dans le dossier pendant la fenêtre, ou dictée signalée (`activites_<date>.json`), ou Doctolib « Vu » / heure de départ ;
-> 4. le statut Doctolib.
->
-> **Ce qui ne compte pas comme preuve :**
-> - les écritures dans `chat/`, `info_patient/`, `synthese/` et `messages/` ;
-> - les fichiers `.json`, `.bak` et `.tmp`.
->
-> **Le rattachement au dossier :** les rendez-vous importés par CSV n'étaient jamais rapprochés de leur dossier. Le fil les rapproche **en mémoire**, sans réécrire l'agenda, et seulement si le lien est sûr. Pour aujourd'hui, le rapprochement est enregistré dans l'agenda, toutes les 2 min au plus.
->
-> **Le registre :** `Documents/MedCompanion/journee/registre_passages.json`, couvert par la sauvegarde. Il ne garde que des faits (venu, absent, excusé, déplacé), jamais « aucune trace ». À la première ouverture, il reprend tout l'agenda depuis août : 329 patients en 1 s.
->
-> **L'affichage :**
-> - une pastille par rendez-vous dans l'agenda, avec les preuves dans l'info-bulle ;
-> - une ligne « Fil du jour » sous la fraîcheur, actualisée toutes les 3 min ;
-> - le bloc « Registre des passages » dans la Mémoire de Med (Focus Med).
->
-> **Mesuré sur la journée du 12/10 :** 26 rendez-vous ; 15 terminés avec note ; 4 sans aucune trace, vérifiés (dossiers réellement vides ce jour-là) ; 2 sans dossier sûr (Mina Cherif, et les parents Ben Hamouda) ; 5 à venir. Sur le 09/10, les 4 « venu, pas de note » sont justes : courrier, ordonnance ou import faits, mais aucune note.
-- Chaque rendez-vous du jour reçoit un état Med : à venir → arrivé → en cours → terminé (avec note / **sans note**), ou absent / excusé / déplacé.
-- L'état se déduit des gestes déjà faits : ouverture du dossier, « Débuter », enregistrement de la note, boutons d'événement, `HeureDepart` Doctolib.
-- Le registre est un fichier JSON dans le dossier MedCompanion, avec une ligne par patient : dernière venue, prochain rendez-vous, dernier état. Il est purgé selon la règle des 6 mois. C'est le 4e bloc « Registre des passages » de l'écran d'accueil, en lecture seule.
-- **Fini quand :** en fin de journée, chaque rendez-vous a un état juste, sans que le médecin ait rien saisi de plus qu'aujourd'hui.
-
-### Étape 2 — La secrétaire
-- Un bandeau entre les consultations : « 14 h — Théo : pas de note », « 15 h — pas ouvert : absent ? ». Chaque ligne a ses boutons : écrire la note / absent / excusé / déplacé.
-- Le soir, un récapitulatif de ce qui reste ouvert.
-- Le bandeau est muet s'il n'y a rien. **Med ne dit pas « pas de note »** quand le lien entre le rendez-vous et le dossier n'est pas sûr (`Certitude` ≠ « sur ») : il dit « dossier à confirmer ».
-
-### Étape 3 — L'écoute de fin de consultation
-- Le micro reste ouvert après l'extraction. À la fermeture, Med propose les faits nouveaux avec leur citation, le médecin valide, puis la transcription est effacée.
-- Un **interrupteur « pas d'écoute » par patient** est prévu pour une famille qui refuse.
-- Le même principe pourra servir plus tard pour les **appels de parents**, versés en note de liaison.
-
-### Étape 4 — L'interne : préparation et fin de consultation
-- **À l'ouverture du dossier** : dernière note, points restés ouverts, bilans attendus, ordonnance qui arrive à échéance.
-- **À la fermeture** : une checklist courte (attestation ? ordonnance ? prochain rendez-vous ?).
-
-### Étape 5 — Le collègue du matin
-- Il raconte **la journée du médecin** à partir du fil et du registre : nombre de rendez-vous, nouveaux patients, annulations depuis la veille, notes manquantes d'hier.
-- Les faits viennent du code, le ton vient du LLM. C'est dans ces conversations que se rempliront « Mon cadre de travail » et « Personnalité de Med ».
-
-### Étape 6 — L'interne pendant la consultation
-- De rares messages, préparés à l'avance, limités à 2 ou 3, affichés dans la zone Med, sans son ni fenêtre qui s'ouvre.
-- Cette étape vient en dernier parce qu'elle a besoin des étapes 1, 3 et 4, et parce que c'est la plus risquée pour la concentration.
-
-## Présence du patient — décidé le 12/10/2026
-
-**Une dictée ou une note écrite dans le dossier d'un patient attendu, autour de l'heure de son rendez-vous, signifie qu'il est là.** La simple ouverture du dossier ne compte pas, car on ouvre souvent un dossier pour préparer ou relire. Le médecin n'a aucun geste à ajouter.
-
-| Situation | Conclusion de Med |
-|---|---|
-| Dictée ou note dans le dossier, de 15 min avant à 45 min après le début du RDV | Présent, consultation **en cours** (la fenêtre tolère le retard) |
-| Note écrite après la fenêtre (le soir) | Note rattrapée : **terminée avec note**, pas « en cours » |
-| Activité dans le dossier d'un patient sans RDV ce jour | **Hors agenda** (appel, urgence, venue imprévue) : la secrétaire demande ce que c'était |
-| Bouton « Patient absent / excusé / déplacé » | Le clic l'emporte sur tout |
-| Fin de fenêtre sans aucune activité | La secrétaire demande : « absent ? » |
-| `HeureDepart` relevée par Doctolib | Confirmation après coup |
-
-Les bornes (−15 / +45 min) sont à ajuster à l'usage. Ce sont des règles, pas un modèle.
+- **À l'ouverture du dossier :** dernière note, points ouverts (déjà calculés par la carte du patient, [PLAN_CARTE_PATIENT.md](PLAN_CARTE_PATIENT.md)).
+- **À la fermeture :** une checklist (attestation, ordonnance, prochain rendez-vous).
+- **L'écoute de fin de consultation**, avec un interrupteur « pas d'écoute » par patient.
+- **En dernier :** 2 ou 3 messages discrets pendant la consultation, sans son ni fenêtre.
 
 ## Questions ouvertes
 
-1. ~~Comment Med sait-il que le patient est arrivé ?~~ Tranché, voir ci-dessus.
-2. **L'interne pendant la consultation :** rappels de dossier seulement (bilan, ordonnance, point resté ouvert), ou aussi des questions cliniques à poser ? Le niveau de risque n'est pas le même. À trancher avant l'étape 6.
-3. **La fraîcheur de l'agenda :** tout dépend d'un agenda à jour chaque matin. Il faut vérifier à l'usage que la lecture d'écran Doctolib suffit, ou bien passer par la passerelle GDT (Chantier B).
-4. **Les consultations de parents seuls et les nouveaux patients sans dossier :** leur place dans le fil et dans le registre reste à définir.
-
-## Au passage
-
-L'écran d'accueil affiche encore « Ollama – huihui_ai/gemma-4-abliterated:e4b » dans le bloc Assistant IA, alors que Med tourne sur llama.cpp. C'est à nettoyer avec le retrait d'Ollama (PLAN_MED_100_LOCAL.md).
+1. **L'interne pendant la consultation :** rappels de dossier seulement, ou aussi des questions cliniques ? À trancher avant ses messages en séance.
+2. **La fraîcheur de l'agenda :** la lecture d'écran suffit-elle, ou faut-il la passerelle GDT ? L'agenda local ne va qu'à 2 semaines (29/10 le 14/10).
+3. **Les parents seuls et les nouveaux patients sans dossier :** leur place dans le fil et le registre.
+4. **Le sort d'Ollama :** les agents « Web » (`gpt-oss:120b-cloud`, **dans le cloud**) et « Pilotage » (`gpt-oss:20b`) en dépendent encore (PLAN_MED_100_LOCAL.md).

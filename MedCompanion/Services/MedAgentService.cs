@@ -85,9 +85,35 @@ namespace MedCompanion.Services
         /// </summary>
         public string GetLLMInfo()
         {
+            // Le modèle réellement utilisé : celui de l'étape « Secrétaire » (Moteur local).
+            if (EtapeModeles?.Affectation(EtapesConsultation.EtapeSecretaire) is { } a)
+                return $"llama.cpp · {a.Model}";
+
             var config = _agentConfigService.GetMedConfig();
             if (config == null) return "Non configuré";
             return $"{config.LLMProvider} - {config.LLMModel}";
+        }
+
+        /// <summary>
+        /// Affectation des modèles par étape (Pilotage > Moteur local). Fournie par la fenêtre
+        /// principale ; tant qu'elle manque, l'agent garde son ancien chemin (agents_config.json).
+        /// </summary>
+        public EtapeModeleService? EtapeModeles { get; set; }
+
+        /// <summary>
+        /// La consigne d'Élise, reconstruite à chaque message (personnalité, moment, faits du jour).
+        /// Fournie par la fenêtre principale ; à défaut, la posture d'agents_config.json.
+        /// </summary>
+        public Func<string>? ConsigneDynamique { get; set; }
+
+        private string Consigne(AgentConfig config)
+        {
+            try { return ConsigneDynamique?.Invoke() ?? config.Posture; }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[MedAgentService] Consigne d'Élise : {ex.Message}");
+                return config.Posture;
+            }
         }
 
         /// <summary>
@@ -95,6 +121,21 @@ namespace MedCompanion.Services
         /// </summary>
         private async Task<ILLMService?> GetLLMServiceAsync()
         {
+            // Le poste de Med est l'étape « Secrétaire » : le moteur local bascule si besoin sur le
+            // modèle choisi pour elle (Gemma par défaut), et l'agent parle par llama.cpp comme le
+            // reste de Med. Avant, il passait par Ollama — arrêté depuis le passage à llama.cpp —
+            // et restait muet (constaté le 16/10/2026).
+            if (EtapeModeles != null)
+            {
+                await EtapeModeles.AssurerModeleAsync(EtapesConsultation.EtapeSecretaire).ConfigureAwait(false);
+                try
+                {
+                    if (_llmFactory.GetActiveProviderName() == EtapesConsultation.SecretaireProviderDefaut)
+                        return _llmFactory.GetCurrentProvider();
+                }
+                catch (InvalidOperationException) { /* moteur pas encore initialisé : ancien chemin */ }
+            }
+
             var config = _agentConfigService.GetMedConfig();
             if (config == null) return null;
 
@@ -193,7 +234,7 @@ namespace MedCompanion.Services
 
                 // Appeler le LLM avec la posture comme system prompt
                 var (success, result, error) = await llmService.ChatAsync(
-                    config.Posture,
+                    Consigne(config),
                     messages,
                     maxTokens: 2000
                 ).ConfigureAwait(false);
@@ -305,7 +346,7 @@ namespace MedCompanion.Services
 
                 // Appeler le LLM avec streaming
                 var (success, result, error) = await llmService.ChatStreamAsync(
-                    config.Posture,
+                    Consigne(config),
                     messages,
                     OnToken,
                     maxTokens: 2000

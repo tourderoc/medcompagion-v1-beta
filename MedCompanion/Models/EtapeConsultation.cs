@@ -40,6 +40,14 @@ namespace MedCompanion.Models
         public const string PhaseEnvironnement = "Environnement & évaluation ciblée";
         public const string PhaseSuivi       = "Suivi";
 
+        /// <summary>Hors consultation : l'écran Focus Med, où parle la secrétaire (PLAN_JOURNEE_COMPAGNON.md).</summary>
+        public const string PhasePosteMed    = "Poste de Med";
+
+        /// <summary>Étape de la secrétaire, et son modèle par défaut quand rien n'a été choisi.</summary>
+        public const string EtapeSecretaire = "secretaire";
+        public const string SecretaireProviderDefaut = "LlamaCpp";
+        public const string SecretaireModeleDefaut   = "gemma4-qat-mtp";
+
         public static readonly IReadOnlyList<EtapeConsultation> Toutes = new[]
         {
             new EtapeConsultation
@@ -117,6 +125,14 @@ namespace MedCompanion.Models
                 Id = "suivi_extraction", Phase = PhaseSuivi,
                 Libelle = "Extraction consultation de suivi",
                 Description = "Segment de suivi → puces cliniques et mots gardés."
+            },
+
+            new EtapeConsultation
+            {
+                Id = EtapeSecretaire, Phase = PhasePosteMed,
+                Libelle = "Secrétaire",
+                Description = "L'accueil du matin et la conversation sur le poste de Med, hors consultation. "
+                            + "Réponses courtes et rapides : un modèle léger suffit."
             },
         };
 

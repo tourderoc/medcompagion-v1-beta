@@ -199,7 +199,7 @@
                             Height="50"
                             Click="VoiceInputButton_Click"
                             Cursor="Hand"
-                            ToolTip="Cliquez pour parler (Handy)">
+                            ToolTip="Cliquez (ou Espace) pour parler — recliquez (ou Espace) pour envoyer">
                         <Button.Style>
                             <Style TargetType="Button">
                                 <Setter Property="Template">
@@ -223,13 +223,8 @@
                                                     <Setter TargetName="VoiceBorder" Property="Background" Value="#EEEEEE"/>
                                                     <Setter TargetName="VoiceBorder" Property="BorderBrush" Value="#3498DB"/>
                                                 </Trigger>
-                                                <!-- Mode conversation activé (bleu) -->
-                                                <DataTrigger Binding="{Binding IsConversationModeEnabled}" Value="True">
-                                                    <Setter TargetName="VoiceBorder" Property="Background" Value="#E3F2FD"/>
-                                                    <Setter TargetName="VoiceBorder" Property="BorderBrush" Value="#2196F3"/>
-                                                    <Setter TargetName="MicEmoji" Property="Foreground" Value="#2196F3"/>
-                                                </DataTrigger>
-                                                <!-- En enregistrement (rouge) - priorité sur le bleu -->
+                                                <!-- En écoute (rouge). Plus de bleu « mode conversation » : il n'y a plus de mode -->
+
                                                 <DataTrigger Binding="{Binding IsVoiceRecording}" Value="True">
                                                     <Setter TargetName="VoiceBorder" Property="Background" Value="#FFEBEE"/>
                                                     <Setter TargetName="VoiceBorder" Property="BorderBrush" Value="#E53935"/>
@@ -455,6 +450,125 @@
                                 </Style>
                             </TextBlock.Style>
                         </TextBlock>
+
+                        <!-- Choix de la voix (Kyutai) : changer la fait entendre aussitôt -->
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,6,0,0"
+                                    Visibility="{Binding ChoixVoixPossible, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="Voix :" FontSize="10.5" Foreground="#7F8C8D"
+                                       VerticalAlignment="Center" Margin="0,0,6,0"/>
+                            <ComboBox ItemsSource="{Binding VoixDisponibles}"
+                                      SelectedValuePath="Id" DisplayMemberPath="Nom"
+                                      SelectedValue="{Binding VoixChoisie, Mode=TwoWay}"
+                                      FontSize="10.5" MinWidth="130"
+                                      ToolTip="Voix française de Med (Kyutai) — la nouvelle voix se fait entendre aussitôt"/>
+                        </StackPanel>
+
+                        <!-- État du poste (24/10/2026) : un voyant par maillon — micro, transcription,
+                             secrétaire, voix. Vert prêt, bleu en action, orange chargement ou pris
+                             ailleurs, gris en veille, rouge en panne. -->
+                        <Border Background="#FAFBFC" BorderBrush="#E3E8EE" BorderThickness="1"
+                                CornerRadius="8" Padding="10,8" Margin="0,14,0,0" MinWidth="230" MaxWidth="290">
+                            <StackPanel>
+                                <TextBlock Text="État du poste" FontSize="11" FontWeight="SemiBold"
+                                           Foreground="#546E7A" Margin="0,0,0,6"/>
+
+                                <!-- Micro -->
+                                <Grid Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="14"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Ellipse Width="9" Height="9" VerticalAlignment="Top" Margin="0,3,0,0"
+                                             Fill="{Binding MicroCouleur}"/>
+                                    <StackPanel Grid.Column="1">
+                                        <TextBlock FontSize="11" Foreground="#2C3E50" TextWrapping="Wrap">
+                                            <Run Text="Micro :" FontWeight="SemiBold"/>
+                                            <Run Text="{Binding MicroNom, Mode=OneWay}"/>
+                                        </TextBlock>
+                                        <TextBlock Text="{Binding MicroEtat}" FontSize="10.5"
+                                                   Foreground="#78909C" TextWrapping="Wrap"/>
+                                        <!-- Niveau pendant l'écoute : la voix doit faire bouger la barre -->
+                                        <ProgressBar Height="4" Margin="0,3,0,0" Maximum="100"
+                                                     Value="{Binding MicroNiveau, Mode=OneWay}"
+                                                     Foreground="#1E88E5" Background="#ECEFF1" BorderThickness="0"
+                                                     Visibility="{Binding IsVoiceRecording, Converter={StaticResource BoolToVis}}"/>
+                                    </StackPanel>
+                                </Grid>
+
+                                <!-- Transcription -->
+                                <Grid Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="14"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Ellipse Width="9" Height="9" VerticalAlignment="Top" Margin="0,3,0,0"
+                                             Fill="{Binding TranscriptionCouleur}"/>
+                                    <TextBlock Grid.Column="1" FontSize="11" Foreground="#2C3E50" TextWrapping="Wrap">
+                                        <Run Text="Transcription :" FontWeight="SemiBold"/>
+                                        <Run Text="{Binding TranscriptionEtat, Mode=OneWay}" Foreground="#78909C"/>
+                                    </TextBlock>
+                                </Grid>
+
+                                <!-- Secrétaire -->
+                                <Grid Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="14"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Ellipse Width="9" Height="9" VerticalAlignment="Top" Margin="0,3,0,0"
+                                             Fill="{Binding SecretaireCouleur}"/>
+                                    <TextBlock Grid.Column="1" FontSize="11" Foreground="#2C3E50" TextWrapping="Wrap">
+                                        <Run Text="Secrétaire :" FontWeight="SemiBold"/>
+                                        <Run Text="{Binding SecretaireEtat, Mode=OneWay}" Foreground="#78909C"/>
+                                    </TextBlock>
+                                </Grid>
+
+                                <!-- Voix -->
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="14"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Ellipse Width="9" Height="9" VerticalAlignment="Top" Margin="0,3,0,0"
+                                             Fill="{Binding VoixCouleur}"/>
+                                    <TextBlock Grid.Column="1" FontSize="11" Foreground="#2C3E50" TextWrapping="Wrap">
+                                        <Run Text="Voix :" FontWeight="SemiBold"/>
+                                        <Run Text="{Binding VoixEtat, Mode=OneWay}" Foreground="#78909C"/>
+                                    </TextBlock>
+                                </Grid>
+
+                                <!-- Réveil par le prénom -->
+                                <Grid Margin="0,6,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="14"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Ellipse Width="9" Height="9" VerticalAlignment="Top" Margin="0,3,0,0"
+                                             Fill="{Binding ReveilCouleur}"/>
+                                    <StackPanel Grid.Column="1">
+                                        <CheckBox IsChecked="{Binding ReveilPrenom}" FontSize="11" Foreground="#2C3E50"
+                                                  ToolTip="Dire « Élise » ouvre l'écoute, comme Espace. Rien n'est enregistré tant que le prénom n'est pas dit.">
+                                            <TextBlock><Run Text="Réveil :" FontWeight="SemiBold"/> dire « Élise »</TextBlock>
+                                        </CheckBox>
+                                        <TextBlock Text="{Binding ReveilEtat}" FontSize="10.5" Foreground="#78909C" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                </Grid>
+
+                                <!-- Dernier incident d'écoute (micro pris, micro fermé…) -->
+                                <TextBlock Text="{Binding VoiceStatusText}" FontSize="10.5" Foreground="#E65100"
+                                           TextWrapping="Wrap" Margin="0,6,0,0">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding VoiceStatusText}" Value="">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
                 </Border>
 

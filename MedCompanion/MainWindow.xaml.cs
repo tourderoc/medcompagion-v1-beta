@@ -200,6 +200,9 @@ public partial class MainWindow : Window
 
         _etapeModeles = new Services.LLM.EtapeModeleService(_llmFactory);
 
+        // Voix de Med (Kyutai) : rend sa mémoire avant tout chargement d'un modèle autre que Gemma
+        Services.Voice.KyutaiVoixServeur.Brancher();
+
         // ✅ ORDRE CRITIQUE : Initialiser AnonymizationService AVANT PromptConfigService
         // ✅ MODIFIÉ : Passer AppSettings pour permettre la détection du provider LLM
         _anonymizationService = new AnonymizationService(_settings);
