@@ -145,7 +145,8 @@ namespace MedCompanion.Services.Journee
                 var motif = (r.Rdv.Motif ?? "").Contains("remière", StringComparison.OrdinalIgnoreCase) ? ", première consultation"
                           : (r.Rdv.Motif ?? "").StartsWith("Parents", StringComparison.OrdinalIgnoreCase) ? ", consultation des parents"
                           : "";
-                sb.AppendLine($"- {r.Rdv.Debut:HH'h'mm} {NomPatient(r.Rdv)}{motif} : {EtatEnClair(r)}");
+                sb.AppendLine($"- {r.Rdv.Debut:HH'h'mm} {NomPatient(r.Rdv)}{motif} : {EtatEnClair(r)}"
+                              + (r.Courriers.Count > 0 ? $" ; courrier fait : {string.Join(", ", r.Courriers.Select(c => (c.LastIndexOf(" à ") is var i and > 0 ? c[..i] : c).ToLowerInvariant()))}" : ""));
             }
 
             foreach (var h in fil.HorsAgenda)

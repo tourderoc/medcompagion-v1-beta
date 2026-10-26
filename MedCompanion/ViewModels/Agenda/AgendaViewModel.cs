@@ -746,6 +746,8 @@ namespace MedCompanion.ViewModels.Agenda
                     var preuves = EtatMed.Preuves.Count > 0 ? $" ({string.Join(" · ", EtatMed.Preuves)})" : "";
                     l.Add($"Med : {EtatMed.Libelle}{preuves}");
                 }
+                if (EtatMed != null)
+                    foreach (var c in EtatMed.Courriers) l.Add($"✉ Courrier fait : {c}");
                 return string.Join("\n", l.Where(s => !string.IsNullOrWhiteSpace(s)));
             }
         }

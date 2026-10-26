@@ -47,6 +47,12 @@ namespace MedCompanion.Models.Journee
         /// <summary>Ce sur quoi Med s'appuie, pour que l'état soit explicable au médecin.</summary>
         public List<string> Preuves { get; } = new();
 
+        /// <summary>
+        /// Les courriers faits ce jour-là pour ce patient (« Demande d'examen ORL à 10h12 »),
+        /// quel que soit le mode qui les a écrits (PLAN_COURRIERS_CONSULTATION.md, étape 4).
+        /// </summary>
+        public List<string> Courriers { get; } = new();
+
         /// <summary>Le dossier rattaché quand il est sûr — par l'agenda, ou retrouvé par Med au
         /// moment du calcul (nom ET date de naissance concordants) — sinon vide.</summary>
         public string Dossier { get; set; }

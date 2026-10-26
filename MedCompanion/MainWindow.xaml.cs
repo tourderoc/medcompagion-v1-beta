@@ -474,6 +474,32 @@ AttestationViewModel.AttestationListRefreshRequested += (s, e) => {
         // bascule d'elle-même sur le modèle prévu avant chaque étape.
         ConsultationModeContent.SetEtapeModeles(_etapeModeles);
 
+        // Courriers en mode Consultation (PLAN_COURRIERS_CONSULTATION.md). Après SetEtapeModeles :
+        // le courrier type bascule sur son propre modèle. Même LetterService que la Console, donc
+        // même format et même dossier : l'onglet Courriers voit ces courriers sans adaptation.
+        ConsultationModeContent.InitializeCourriers(_letterService, _llmServiceProxy, _docxToPdfService, _pathService,
+                                                    _whisperStreamingService, _letterRatingService);
+        ConsultationModeContent.CourrierSavedToPatient += (_, _) =>
+        {
+            // Repasser par null : le ViewModel de la Console ne recharge sa liste que si le
+            // patient CHANGE, et c'est le même. Évite de toucher au code de la Console.
+            if (_selectedPatient == null) return;
+            CourriersControlPanel.SetCurrentPatient(null);
+            CourriersControlPanel.SetCurrentPatient(_selectedPatient);
+        };
+        ConsultationModeContent.CourrierPilotageRequested += OnSendToPilotageRequested;
+
+        // Apprentissage des courriers le soir, consultations finies (rôle d'Élise, qui tient
+        // l'agenda). Décidé par l'horloge et l'agenda, jamais par le modèle.
+        if (ConsultationModeContent.MemoireCourrier is { } memoireCourrier)
+        {
+            var planificateur = new Services.Courriers.PlanificateurApprentissage(memoireCourrier, _letterRatingService,
+                () => BusyService.Instance.IsBusy || _whisperStreamingService?.IsActive == true || ConsultationModeContent.CourrierOccupe);
+            planificateur.Statut += msg => Dispatcher.BeginInvoke(() => StatusTextBlock.Text = msg);
+            ConsultationModeContent.PlanificateurApprentissage = planificateur;
+            planificateur.Demarrer();
+        }
+
         // Quand une note est sauvegardée depuis Consultation → rafraîchir la liste de notes du mode Console
         ConsultationModeContent.NoteSavedToPatient += (_, _) =>
         {
@@ -1562,7 +1588,7 @@ private async void OnSendToPilotageRequested(object? sender, string filePath)
 
     var docType = sender switch
     {
-        var s when s == CourriersControlPanel => "courrier",
+        var s when s == CourriersControlPanel || s == ConsultationModeContent => "courrier",
         var s when s == AttestationsControlPanel => "attestation",
         var s when s == OrdonnancesControlPanel => "ordonnance",
         _ => "autre"

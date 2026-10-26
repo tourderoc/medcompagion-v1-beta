@@ -10,6 +10,7 @@
              xmlns:conv="clr-namespace:MedCompanion.Converters"
              xmlns:vmrest="clr-namespace:MedCompanion.ViewModels.Restitutions"
              xmlns:viewrest="clr-namespace:MedCompanion.Views.Restitutions"
+             xmlns:courrier="clr-namespace:MedCompanion.Views.Consultation.Courrier"
              Background="#F5F7FA">
 
     <UserControl.DataContext>
@@ -6610,6 +6611,51 @@
                                         </StackPanel>
                                     </Border>
 
+                                    <!-- Bloc action globale : courriers (PLAN_COURRIERS_CONSULTATION.md) -->
+                                    <Border Background="#E8F6F3" BorderBrush="#76D7C4" BorderThickness="1"
+                                            CornerRadius="6" Padding="10" Margin="0,0,0,12"
+                                            Visibility="{Binding IsMedSuggestions, Converter={StaticResource BoolToVis}}">
+                                        <StackPanel>
+                                            <TextBlock Text="✉ Courriers" FontWeight="SemiBold" FontSize="12"
+                                                       Foreground="#117864" Margin="0,0,0,8"/>
+                                            <Button x:Name="MedCourrierBtn" Content="✍ Nouveau courrier"
+                                                    Click="MedCourrierBtn_Click" HorizontalAlignment="Left"
+                                                    Padding="10,6" Background="#16A085" Foreground="White"
+                                                    BorderThickness="0" Cursor="Hand" FontSize="11"
+                                                    ToolTip="Demande d'ECG, bilans, examens… rédigés à partir des textes validés">
+                                                <Button.Template>
+                                                    <ControlTemplate TargetType="Button">
+                                                        <Border Background="{TemplateBinding Background}" CornerRadius="4" Padding="{TemplateBinding Padding}">
+                                                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                        </Border>
+                                                        <ControlTemplate.Triggers>
+                                                            <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#138D75"/></Trigger>
+                                                        </ControlTemplate.Triggers>
+                                                    </ControlTemplate>
+                                                </Button.Template>
+                                            </Button>
+                                            <!-- Courriers personnalisés des 7 derniers jours à noter (en attendant le récap du soir d'Élise) -->
+                                            <Button Command="{Binding OuvrirCourriersANoterCommand}" HorizontalAlignment="Left" Margin="0,6,0,0"
+                                                    Cursor="Hand" ToolTip="Noter les courriers récents : c'est ainsi que Med apprend votre façon d'écrire"
+                                                    Visibility="{Binding HasCourriersANoter, Converter={StaticResource BoolToVis}}">
+                                                <Button.Template>
+                                                    <ControlTemplate TargetType="Button">
+                                                        <Border x:Name="NoBd" Background="#FEF5E7" BorderBrush="#F5B041" BorderThickness="1" CornerRadius="4" Padding="8,3">
+                                                            <TextBlock Text="{Binding CourriersANoterTexte}" FontSize="11" Foreground="#B9770E"/>
+                                                        </Border>
+                                                        <ControlTemplate.Triggers>
+                                                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="NoBd" Property="Background" Value="#FDEBD0"/></Trigger>
+                                                        </ControlTemplate.Triggers>
+                                                    </ControlTemplate>
+                                                </Button.Template>
+                                            </Button>
+                                            <!-- Mémoire courrier (étape 5) : ce que Med a appris, par destinataire -->
+                                            <Button Click="MedMemoireCourrierBtn_Click" HorizontalAlignment="Left" Margin="0,6,0,0" Cursor="Hand"
+                                                    Content="🧠 Mémoire courrier" FontSize="11" Padding="8,3" Background="White" Foreground="#117864"
+                                                    BorderBrush="#76D7C4" ToolTip="Ce que Med a appris de vos courriers notés, destinataire par destinataire"/>
+                                        </StackPanel>
+                                    </Border>
+
                                     <!-- Mode Suggestions -->
                                     <ItemsControl ItemsSource="{Binding Suggestions}"
                                                   Visibility="{Binding IsMedSuggestions, Converter={StaticResource BoolToVis}}">
@@ -9121,6 +9167,127 @@
                                                                FontSize="14" Foreground="#7F8C8D" TextWrapping="Wrap" FontStyle="Italic"
                                                                Visibility="{Binding HasNoPatientDocuments, Converter={StaticResource BoolToVis}}"/>
 
+                                                    <!-- Courriers (PLAN_COURRIERS_CONSULTATION.md) : une cartouche par courrier,
+                                                         PDF au clic, début du courrier au survol -->
+                                                    <TextBlock Text="Courriers" FontSize="18" FontWeight="SemiBold" Foreground="#2C3E50" Margin="0,25,0,10"/>
+                                                    <ItemsControl ItemsSource="{Binding CourriersDossier}"
+                                                                  Visibility="{Binding HasCourriersDossier, Converter={StaticResource BoolToVis}}">
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate>
+                                                                <Grid Margin="0,0,0,8">
+                                                                <Button Command="{Binding DataContext.OpenCourrierPdfCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                        CommandParameter="{Binding}" Cursor="Hand" Margin="0"
+                                                                        HorizontalContentAlignment="Stretch"
+                                                                        ToolTipService.InitialShowDelay="250" ToolTipService.ShowDuration="30000">
+                                                                    <Button.ToolTip>
+                                                                        <ToolTip MaxWidth="400">
+                                                                            <TextBlock Text="{Binding Resume}" TextWrapping="Wrap" FontSize="12"/>
+                                                                        </ToolTip>
+                                                                    </Button.ToolTip>
+                                                                    <Button.Template>
+                                                                        <ControlTemplate TargetType="Button">
+                                                                            <Border x:Name="CoBd" Background="White" BorderBrush="#A3E4D7" BorderThickness="1"
+                                                                                    CornerRadius="8" Padding="12,8,200,8">
+                                                                                <Grid>
+                                                                                    <Grid.ColumnDefinitions>
+                                                                                        <ColumnDefinition Width="Auto"/>
+                                                                                        <ColumnDefinition Width="*"/>
+                                                                                        <ColumnDefinition Width="Auto"/>
+                                                                                    </Grid.ColumnDefinitions>
+                                                                                    <TextBlock Grid.Column="0" Text="✉" FontSize="16" Foreground="#16A085"
+                                                                                               VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                                                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                                                        <TextBlock Text="{Binding Type}" FontSize="12.5" FontWeight="SemiBold"
+                                                                                                   Foreground="#117864" TextTrimming="CharacterEllipsis"/>
+                                                                                        <TextBlock Text="{Binding Destinataire}" FontSize="10.5" Foreground="#7F8C8D"
+                                                                                                   TextTrimming="CharacterEllipsis"/>
+                                                                                    </StackPanel>
+                                                                                    <TextBlock Grid.Column="2" Text="{Binding DateTexte}" FontSize="11" Foreground="#7F8C8D"
+                                                                                               VerticalAlignment="Center" Margin="10,0,0,0"/>
+                                                                                </Grid>
+                                                                            </Border>
+                                                                            <ControlTemplate.Triggers>
+                                                                                <Trigger Property="IsMouseOver" Value="True">
+                                                                                    <Setter TargetName="CoBd" Property="Background" Value="#F0FBF8"/>
+                                                                                    <Setter TargetName="CoBd" Property="BorderBrush" Value="#16A085"/>
+                                                                                </Trigger>
+                                                                            </ControlTemplate.Triggers>
+                                                                        </ControlTemplate>
+                                                                    </Button.Template>
+                                                                </Button>
+                                                                    <!-- La note (1 à 5 étoiles, même fichier que la Console) et « à noter » pour un courrier personnalisé -->
+                                                                    <StackPanel HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,44,0" Orientation="Horizontal">
+                                                                        <Border Background="#FEF5E7" BorderBrush="#F5B041" BorderThickness="1" CornerRadius="8" Padding="6,0" Margin="0,0,6,0"
+                                                                                VerticalAlignment="Center" Visibility="{Binding ANoter, Converter={StaticResource BoolToVis}}">
+                                                                            <TextBlock Text="à noter" FontSize="9.5" Foreground="#B9770E"/>
+                                                                        </Border>
+                                                                        <Button Command="{Binding DataContext.ModifierCourrierCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                                CommandParameter="{Binding}" Cursor="Hand" Margin="0,0,8,0" VerticalAlignment="Center"
+                                                                                ToolTip="Rouvrir ce courrier pour le corriger, le retoucher ou le réimprimer">
+                                                                            <Button.Template>
+                                                                                <ControlTemplate TargetType="Button">
+                                                                                    <Border x:Name="CrBd" Background="#E67E22" CornerRadius="4" Padding="6,3">
+                                                                                        <TextBlock Text="✏" Foreground="White" FontSize="10"/>
+                                                                                    </Border>
+                                                                                    <ControlTemplate.Triggers>
+                                                                                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="CrBd" Property="Background" Value="#CA6F1E"/></Trigger>
+                                                                                    </ControlTemplate.Triggers>
+                                                                                </ControlTemplate>
+                                                                            </Button.Template>
+                                                                        </Button>
+                                                                        <ItemsControl ItemsSource="{Binding Notation.Etoiles}" VerticalAlignment="Center">
+                                                                            <ItemsControl.ItemsPanel>
+                                                                                <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+                                                                            </ItemsControl.ItemsPanel>
+                                                                            <ItemsControl.ItemTemplate>
+                                                                                <DataTemplate>
+                                                                                    <Button Command="{Binding Commande}" CommandParameter="{Binding Numero}" Cursor="Hand"
+                                                                                            ToolTip="{Binding Numero, StringFormat={}{0} sur 5}">
+                                                                                        <Button.Template>
+                                                                                            <ControlTemplate TargetType="Button">
+                                                                                                <TextBlock x:Name="Et" Text="☆" FontSize="14" Foreground="#BDC3C7"/>
+                                                                                                <ControlTemplate.Triggers>
+                                                                                                    <DataTrigger Binding="{Binding Pleine}" Value="True">
+                                                                                                        <Setter TargetName="Et" Property="Text" Value="★"/>
+                                                                                                        <Setter TargetName="Et" Property="Foreground" Value="#F1C40F"/>
+                                                                                                    </DataTrigger>
+                                                                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                                                                        <Setter TargetName="Et" Property="Foreground" Value="#F39C12"/>
+                                                                                                    </Trigger>
+                                                                                                </ControlTemplate.Triggers>
+                                                                                            </ControlTemplate>
+                                                                                        </Button.Template>
+                                                                                    </Button>
+                                                                                </DataTemplate>
+                                                                            </ItemsControl.ItemTemplate>
+                                                                        </ItemsControl>
+                                                                    </StackPanel>
+                                                                    <!-- Corbeille : supprime le courrier (confirmation demandée) -->
+                                                                    <Button HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,8,0"
+                                                                            Command="{Binding DataContext.DeleteCourrierCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                            CommandParameter="{Binding}" ToolTip="Supprimer ce courrier" Cursor="Hand"
+                                                                            Padding="6,3" Background="#95A5A6" BorderThickness="0">
+                                                                        <Button.Template>
+                                                                            <ControlTemplate TargetType="Button">
+                                                                                <Border x:Name="CoDel" Background="{TemplateBinding Background}" CornerRadius="4" Padding="{TemplateBinding Padding}">
+                                                                                    <TextBlock Text="🗑" Foreground="White" FontSize="10"/>
+                                                                                </Border>
+                                                                                <ControlTemplate.Triggers>
+                                                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                                                        <Setter TargetName="CoDel" Property="Background" Value="#7F8C8D"/>
+                                                                                    </Trigger>
+                                                                                </ControlTemplate.Triggers>
+                                                                            </ControlTemplate>
+                                                                        </Button.Template>
+                                                                    </Button>
+                                                                </Grid>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                    <TextBlock Text="Aucun courrier pour ce patient. Utilisez ✉ Courriers dans la zone Med."
+                                                               FontSize="14" Foreground="#7F8C8D" TextWrapping="Wrap" FontStyle="Italic"
+                                                               Visibility="{Binding HasNoCourriersDossier, Converter={StaticResource BoolToVis}}"/>
+
                                                     <!-- Dossiers de Restitution -->
                                                     <TextBlock Text="Dossiers de Restitution" FontSize="18" FontWeight="SemiBold" Foreground="#2C3E50" Margin="0,25,0,10"/>
                                                     <ItemsControl ItemsSource="{Binding RestitutionsHub.Restitutions}"
@@ -9229,6 +9396,65 @@
                                                      <StackPanel>
                                                          <TextBlock Text="Documents" FontSize="18" FontWeight="SemiBold" Foreground="#2C3E50" Margin="0,0,0,15"/>
                                                          <TextBlock Text="Courriers, attestations, ordonnances..." FontSize="14" Foreground="#34495E" TextWrapping="Wrap" Margin="0,0,0,20"/>
+                                                         <!-- Courriers : mêmes cartouches qu'en mode normal, plus compactes -->
+                                                         <TextBlock Text="Courriers" FontSize="16" FontWeight="SemiBold" Foreground="#2C3E50" Margin="0,0,0,8"/>
+                                                         <ItemsControl ItemsSource="{Binding CourriersDossier}" Margin="0,0,0,16"
+                                                                       Visibility="{Binding HasCourriersDossier, Converter={StaticResource BoolToVis}}">
+                                                             <ItemsControl.ItemTemplate>
+                                                                 <DataTemplate>
+                                                                     <Grid Margin="0,0,0,6">
+                                                                     <Button Command="{Binding DataContext.OpenCourrierPdfCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                             CommandParameter="{Binding}" Cursor="Hand" Margin="0"
+                                                                             HorizontalContentAlignment="Stretch"
+                                                                             ToolTipService.InitialShowDelay="250" ToolTipService.ShowDuration="30000">
+                                                                         <Button.ToolTip>
+                                                                             <ToolTip MaxWidth="400">
+                                                                                 <TextBlock Text="{Binding Resume}" TextWrapping="Wrap" FontSize="12"/>
+                                                                             </ToolTip>
+                                                                         </Button.ToolTip>
+                                                                         <Button.Template>
+                                                                             <ControlTemplate TargetType="Button">
+                                                                                 <Border x:Name="CoBd2" Background="White" BorderBrush="#A3E4D7" BorderThickness="1"
+                                                                                         CornerRadius="6" Padding="10,6,40,6">
+                                                                                     <DockPanel>
+                                                                                         <TextBlock DockPanel.Dock="Right" Text="{Binding DateTexte}" FontSize="10"
+                                                                                                    Foreground="#7F8C8D" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                                                                                         <TextBlock Text="✉" FontSize="13" Foreground="#16A085" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                                                                         <TextBlock Text="{Binding Type}" FontSize="11" FontWeight="SemiBold" Foreground="#117864"
+                                                                                                    TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                                                                     </DockPanel>
+                                                                                 </Border>
+                                                                                 <ControlTemplate.Triggers>
+                                                                                     <Trigger Property="IsMouseOver" Value="True">
+                                                                                         <Setter TargetName="CoBd2" Property="Background" Value="#F0FBF8"/>
+                                                                                         <Setter TargetName="CoBd2" Property="BorderBrush" Value="#16A085"/>
+                                                                                     </Trigger>
+                                                                                 </ControlTemplate.Triggers>
+                                                                             </ControlTemplate>
+                                                                         </Button.Template>
+                                                                     </Button>
+                                                                         <!-- Corbeille : supprime le courrier (confirmation demandée) -->
+                                                                         <Button HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,8,0"
+                                                                                 Command="{Binding DataContext.DeleteCourrierCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                                 CommandParameter="{Binding}" ToolTip="Supprimer ce courrier" Cursor="Hand"
+                                                                                 Padding="5,2" Background="#95A5A6" BorderThickness="0">
+                                                                             <Button.Template>
+                                                                                 <ControlTemplate TargetType="Button">
+                                                                                     <Border x:Name="CoDel2" Background="{TemplateBinding Background}" CornerRadius="4" Padding="{TemplateBinding Padding}">
+                                                                                         <TextBlock Text="🗑" Foreground="White" FontSize="9"/>
+                                                                                     </Border>
+                                                                                     <ControlTemplate.Triggers>
+                                                                                         <Trigger Property="IsMouseOver" Value="True">
+                                                                                             <Setter TargetName="CoDel2" Property="Background" Value="#7F8C8D"/>
+                                                                                         </Trigger>
+                                                                                     </ControlTemplate.Triggers>
+                                                                                 </ControlTemplate>
+                                                                             </Button.Template>
+                                                                         </Button>
+                                                                     </Grid>
+                                                                 </DataTemplate>
+                                                             </ItemsControl.ItemTemplate>
+                                                         </ItemsControl>
                                                          <!-- Dossiers de Restitution -->
                                                          <TextBlock Text="Dossiers de Restitution" FontSize="16" FontWeight="SemiBold" Foreground="#2C3E50" Margin="0,0,0,8"/>
                                                          <ItemsControl ItemsSource="{Binding RestitutionsHub.Restitutions}"
@@ -9708,6 +9934,14 @@
                 </ScrollViewer>
             </Grid>
         </Border>
+
+        <!-- ═══════════════════════════════════════════════════════════════════ -->
+        <!-- FENÊTRE COURRIER (PLAN_COURRIERS_CONSULTATION.md) — surcouche plein écran -->
+        <!-- ═══════════════════════════════════════════════════════════════════ -->
+        <courrier:CourrierControl x:Name="CourrierOverlay"
+                                  Grid.Row="0" Grid.RowSpan="2"
+                                  Panel.ZIndex="120"
+                                  Visibility="Collapsed"/>
 
     </Grid> <!-- Close Root (179) -->
 </UserControl>

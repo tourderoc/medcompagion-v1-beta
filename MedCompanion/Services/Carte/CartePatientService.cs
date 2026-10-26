@@ -544,6 +544,34 @@ namespace MedCompanion.Services.Carte
             return bloc;
         }
 
+        /// <summary>
+        /// Le premier médicament de la dernière ordonnance Med, ou null. Sert à pré-remplir le
+        /// « médicament envisagé » d'une demande d'ECG : même lecture que le bloc Traitement.
+        /// </summary>
+        public static string? PremierMedicament(string dossierPatient)
+        {
+            var derniere = Fichiers(dossierPatient, "ordonnances", "MED_*.md")
+                .OrderByDescending(f => DateDuNomCompact(Path.GetFileName(f)) ?? File.GetLastWriteTime(f))
+                .FirstOrDefault();
+            if (derniere == null) return null;
+
+            string texte;
+            try { texte = File.ReadAllText(derniere, Encoding.UTF8); } catch { return null; }
+            foreach (var ligne in texte.Replace("\r", "").Split('\n'))
+            {
+                var m = Regex.Match(ligne.Trim(), @"^\*\*([^*:]+)\*\*$");
+                if (m.Success) return m.Groups[1].Value.Trim();
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// Le texte d'un bloc de la 1ère consultation structurée (« atcds », « famille »…), ou null.
+        /// Sert à pré-remplir les antécédents d'un courrier.
+        /// </summary>
+        public static string? BlocPremiereConsultation(string dossierPatient, string cle)
+            => LirePremiereConsultation(dossierPatient).TryGetValue(cle, out var texte) ? texte : null;
+
         // ── Autour de l'enfant ──────────────────────────────────────────────
 
         private class Intervenant

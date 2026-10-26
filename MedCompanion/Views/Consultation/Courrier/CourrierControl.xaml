@@ -1,0 +1,584 @@
+<UserControl x:Class="MedCompanion.Views.Consultation.Courrier.CourrierControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:MedCompanion.Views.Consultation.Courrier"
+             Focusable="True">
+
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+        <local:NonNulVisibleConverter x:Key="NonNulVisible"/>
+
+        <!-- Cinq étoiles cliquables (NotationEtoiles.Etoiles) -->
+        <DataTemplate x:Key="EtoileTemplate">
+            <Button Command="{Binding Commande}" CommandParameter="{Binding Numero}" Cursor="Hand"
+                    ToolTip="{Binding Numero, StringFormat={}{0} sur 5}">
+                <Button.Template>
+                    <ControlTemplate TargetType="Button">
+                        <TextBlock x:Name="Et" Text="☆" FontSize="22" Foreground="#BDC3C7" Margin="0,0,2,0"/>
+                        <ControlTemplate.Triggers>
+                            <DataTrigger Binding="{Binding Pleine}" Value="True">
+                                <Setter TargetName="Et" Property="Text" Value="★"/>
+                                <Setter TargetName="Et" Property="Foreground" Value="#F1C40F"/>
+                            </DataTrigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Et" Property="Foreground" Value="#F39C12"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Button.Template>
+            </Button>
+        </DataTemplate>
+
+        <Style x:Key="ChampLabel" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="Foreground" Value="#5D6D7E"/>
+            <Setter Property="Margin" Value="0,6,0,2"/>
+        </Style>
+
+        <Style x:Key="ChampSaisie" TargetType="TextBox">
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Padding" Value="6,4"/>
+            <Setter Property="BorderBrush" Value="#C8D6E5"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+
+        <Style x:Key="BoutonAction" TargetType="Button">
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Padding" Value="14,7"/>
+            <Setter Property="Margin" Value="0,0,8,0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="4"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.85"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Bd" Property="Background" Value="#BDC3C7"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+
+    <!-- Fond assombri : la consultation reste derrière, la fenêtre se ferme par ✕ ou Échap. -->
+    <Grid Background="#99000000">
+        <Border Background="#F5F7FA" CornerRadius="8" Margin="24" BorderBrush="#AEB6BF" BorderThickness="1">
+            <Border.Effect>
+                <DropShadowEffect ShadowDepth="4" BlurRadius="18" Opacity="0.35"/>
+            </Border.Effect>
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+
+                <!-- En-tête -->
+                <Border Grid.Row="0" Background="#2C3E50" CornerRadius="8,8,0,0" Padding="18,10">
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="✕" Command="{Binding FermerCommand}"
+                                Background="Transparent" Foreground="White" BorderThickness="0"
+                                FontSize="16" Cursor="Hand" Padding="8,2" ToolTip="Fermer (Échap)"/>
+                        <!-- Rouvrir un courrier déjà enregistré -->
+                        <ComboBox DockPanel.Dock="Right" Width="320" Margin="0,0,16,0" FontSize="12"
+                                  ItemsSource="{Binding CourriersPrecedents}" SelectedItem="{Binding CourrierPrecedentChoisi}"
+                                  ToolTip="Rouvrir un courrier déjà enregistré pour le corriger, le réimprimer ou le noter">
+                            <ComboBox.Style>
+                                <Style TargetType="ComboBox">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding CourriersPrecedents.Count}" Value="0">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ComboBox.Style>
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock TextTrimming="CharacterEllipsis">
+                                        <Run Text="{Binding DateTexte, Mode=OneWay}" Foreground="Gray"/><Run Text="  "/><Run Text="{Binding Type, Mode=OneWay}"/>
+                                    </TextBlock>
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                        <TextBlock DockPanel.Dock="Right" Text="Courriers précédents :" Foreground="#D5DBDB" FontSize="12"
+                                   VerticalAlignment="Center" Margin="0,0,6,0">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding CourriersPrecedents.Count}" Value="0">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                        <TextBlock Text="{Binding Titre}" Foreground="White" FontSize="16" FontWeight="SemiBold"
+                                   VerticalAlignment="Center"/>
+                    </DockPanel>
+                </Border>
+
+                <Grid Grid.Row="1">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="400"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <!-- ═══ GAUCHE : la saisie ═══ -->
+                    <Border Grid.Column="0" Background="White" BorderBrush="#D6E2EC" BorderThickness="0,0,1,0">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="*"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+
+                            <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto" Padding="16,14,16,8">
+                                <StackPanel>
+                                    <!-- Scolarité : lue dans la fiche, jamais dans les notes -->
+                                    <Border Background="#EBF5FB" CornerRadius="6" Padding="10,8" Margin="0,0,0,14">
+                                        <StackPanel>
+                                            <TextBlock FontSize="12" Foreground="#1F618D" TextWrapping="Wrap">
+                                                <Run Text="🎒 Scolarité : " FontWeight="SemiBold"/><Run Text="{Binding Scolarite, Mode=OneWay}"/>
+                                            </TextBlock>
+                                            <DockPanel Margin="0,6,0,0"
+                                                       Visibility="{Binding ScolariteAConfirmer, Converter={StaticResource BoolToVis}}">
+                                                <Button DockPanel.Dock="Right" Content="Vérifier" Command="{Binding VerifierScolariteCommand}"
+                                                        Style="{StaticResource BoutonAction}" Background="#E67E22"
+                                                        Padding="10,4" Margin="8,0,0,0" FontSize="11"/>
+                                                <TextBlock Text="⚠ Non confirmée depuis la rentrée" FontSize="11"
+                                                           Foreground="#D35400" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                            </DockPanel>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <!-- Sexe absent de la fiche : choisi une fois, enregistré dans la fiche -->
+                                    <Border Background="#FEF5E7" BorderBrush="#F5B041" BorderThickness="1" CornerRadius="6"
+                                            Padding="10,8" Margin="0,0,0,14"
+                                            Visibility="{Binding SexeInconnu, Converter={StaticResource BoolToVis}}">
+                                        <StackPanel>
+                                            <TextBlock Text="La fiche ne dit pas si c'est une fille ou un garçon (accords du courrier) :"
+                                                       FontSize="11" Foreground="#9C640C" TextWrapping="Wrap"/>
+                                            <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                                <Button Content="Fille" Command="{Binding ChoisirSexeCommand}" CommandParameter="F"
+                                                        Style="{StaticResource BoutonAction}" Background="#AF7AC5" Padding="14,4"/>
+                                                <Button Content="Garçon" Command="{Binding ChoisirSexeCommand}" CommandParameter="H"
+                                                        Style="{StaticResource BoutonAction}" Background="#5DADE2" Padding="14,4"/>
+                                            </StackPanel>
+                                            <TextBlock Text="Enregistré dans la fiche du patient." FontSize="10" FontStyle="Italic"
+                                                       Foreground="#9C640C" Margin="0,4,0,0"/>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <!-- Titre-bouton : déroule ou replie la liste des courriers types -->
+                                    <Button Command="{Binding BasculerTypesCommand}" Cursor="Hand" Margin="0,0,0,6"
+                                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                            ToolTip="Afficher ou masquer les courriers types">
+                                        <Button.Template>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border x:Name="TyBd" Background="#F4F6F7" BorderBrush="#D5DBDB" BorderThickness="1"
+                                                        CornerRadius="6" Padding="10,8">
+                                                    <TextBlock Text="{Binding TypesEntete}" FontSize="11.5" FontWeight="Bold"
+                                                               Foreground="#2C3E50"/>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="TyBd" Property="Background" Value="#EAF2F8"/>
+                                                        <Setter TargetName="TyBd" Property="BorderBrush" Value="#2980B9"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Button.Template>
+                                    </Button>
+
+                                    <ItemsControl ItemsSource="{Binding Types}" Margin="8,0,0,0"
+                                                  Visibility="{Binding TypesOuverts, Converter={StaticResource BoolToVis}}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border BorderBrush="#E5E8EB" BorderThickness="0,0,0,1" Padding="0,6">
+                                                    <StackPanel>
+                                                        <CheckBox IsChecked="{Binding EstCoche}" FontSize="13"
+                                                                  VerticalContentAlignment="Center" Cursor="Hand">
+                                                            <TextBlock Text="{Binding Libelle}" Foreground="#2C3E50"/>
+                                                        </CheckBox>
+                                                        <StackPanel Margin="22,2,0,4"
+                                                                    Visibility="{Binding EstCoche, Converter={StaticResource BoolToVis}}">
+                                                            <StackPanel Visibility="{Binding DemandeMedicament, Converter={StaticResource BoolToVis}}">
+                                                                <TextBlock Text="Médicament envisagé *" Style="{StaticResource ChampLabel}"
+                                                                           Foreground="#C0392B"/>
+                                                                <ComboBox Text="{Binding Medicament, UpdateSourceTrigger=PropertyChanged}"
+                                                                          IsEditable="True" FontSize="12"
+                                                                          ToolTip="Pré-rempli avec la dernière ordonnance Med, s'il y en a une">
+                                                                    <ComboBoxItem Content="méthylphénidate"/>
+                                                                    <ComboBoxItem Content="méthylphénidate à libération prolongée (Concerta)"/>
+                                                                    <ComboBoxItem Content="méthylphénidate à libération modifiée (Medikinet)"/>
+                                                                    <ComboBoxItem Content="méthylphénidate à libération modifiée (Quasym)"/>
+                                                                    <ComboBoxItem Content="méthylphénidate à libération immédiate (Ritaline)"/>
+                                                                    <ComboBoxItem Content="atomoxétine"/>
+                                                                    <ComboBoxItem Content="guanfacine (Intuniv)"/>
+                                                                    <ComboBoxItem Content="rispéridone (Risperdal)"/>
+                                                                    <ComboBoxItem Content="aripiprazole (Abilify)"/>
+                                                                </ComboBox>
+                                                            </StackPanel>
+                                                            <StackPanel Visibility="{Binding DemandeAntecedents, Converter={StaticResource BoolToVis}}">
+                                                                <TextBlock Text="Antécédents (1ère consultation, à relire et raccourcir)"
+                                                                           Style="{StaticResource ChampLabel}" TextWrapping="Wrap"/>
+                                                                <TextBox Text="{Binding Antecedents, UpdateSourceTrigger=PropertyChanged}"
+                                                                         Style="{StaticResource ChampSaisie}" AcceptsReturn="True"
+                                                                         MinHeight="44" MaxHeight="120"
+                                                                         VerticalScrollBarVisibility="Auto"
+                                                                         ToolTip="Seul ce qui reste dans ce champ part dans le courrier"/>
+                                                                <TextBlock Text="Rien de cardiaque : malaise, syncope, palpitations, mort subite ou cardiopathie dans la famille ? À préciser si besoin."
+                                                                           FontSize="10.5" Foreground="#B9770E" TextWrapping="Wrap" Margin="0,3,0,0"
+                                                                           Visibility="{Binding RappelCardiaque, Converter={StaticResource BoolToVis}}"/>
+                                                            </StackPanel>
+                                                            <TextBlock Text="Motif (facultatif)" Style="{StaticResource ChampLabel}"/>
+                                                            <TextBox Text="{Binding Motif, UpdateSourceTrigger=PropertyChanged}"
+                                                                     Style="{StaticResource ChampSaisie}"/>
+                                                            <TextBlock Text="Précisions (facultatif) — ex. « Holter ECG si possible »"
+                                                                       Style="{StaticResource ChampLabel}" TextWrapping="Wrap"/>
+                                                            <TextBox Text="{Binding Precisions, UpdateSourceTrigger=PropertyChanged}"
+                                                                     Style="{StaticResource ChampSaisie}"
+                                                                     AcceptsReturn="True" MinHeight="44"/>
+                                                        </StackPanel>
+                                                    </StackPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+
+                                    <CheckBox IsChecked="{Binding ExplorationTnd}" Margin="0,12,0,0" Cursor="Hand"
+                                              Visibility="{Binding TndPertinent, Converter={StaticResource BoolToVis}}">
+                                        <TextBlock Text="Exploration d'un TND (TSA)" FontSize="12" Foreground="#6C3483"
+                                                   FontWeight="SemiBold"/>
+                                    </CheckBox>
+
+                                    <!-- ═══ Courrier personnalisé ═══ -->
+                                    <Button Command="{Binding BasculerPersoCommand}" Cursor="Hand" Margin="0,12,0,6"
+                                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                            ToolTip="Un courrier rédigé à partir du dossier et de ce que vous voulez dire">
+                                        <Button.Template>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border x:Name="PeBd" Background="#F4F6F7" BorderBrush="#D5DBDB" BorderThickness="1"
+                                                        CornerRadius="6" Padding="10,8">
+                                                    <TextBlock Text="{Binding PersoEntete}" FontSize="11.5" FontWeight="Bold"
+                                                               Foreground="#2C3E50" TextTrimming="CharacterEllipsis"/>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="PeBd" Property="Background" Value="#EAF2F8"/>
+                                                        <Setter TargetName="PeBd" Property="BorderBrush" Value="#2980B9"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Button.Template>
+                                    </Button>
+
+                                    <StackPanel Margin="8,0,0,0" Visibility="{Binding PersoOuvert, Converter={StaticResource BoolToVis}}">
+                                        <!-- 1. Destinataire -->
+                                        <TextBlock Text="1. DESTINATAIRE" FontSize="10.5" FontWeight="Bold" Foreground="#7B8FA5" Margin="0,4,0,4"/>
+                                        <ItemsControl ItemsSource="{Binding DestinatairesChoix}">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Button Content="{Binding Libelle}" Cursor="Hand" Margin="0,0,5,5" FontSize="11"
+                                                            Command="{Binding DataContext.ChoisirDestinataireCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                            CommandParameter="{Binding}">
+                                                        <Button.Template>
+                                                            <ControlTemplate TargetType="Button">
+                                                                <Border x:Name="DeBd" Background="White" BorderBrush="#AED6F1" BorderThickness="1"
+                                                                        CornerRadius="12" Padding="9,3">
+                                                                    <ContentPresenter x:Name="DeTx" TextElement.Foreground="#1F618D"/>
+                                                                </Border>
+                                                                <ControlTemplate.Triggers>
+                                                                    <DataTrigger Binding="{Binding EstChoisi}" Value="True">
+                                                                        <Setter TargetName="DeBd" Property="Background" Value="#2980B9"/>
+                                                                        <Setter TargetName="DeBd" Property="BorderBrush" Value="#2980B9"/>
+                                                                        <Setter TargetName="DeTx" Property="TextElement.Foreground" Value="White"/>
+                                                                    </DataTrigger>
+                                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                                        <Setter TargetName="DeBd" Property="BorderBrush" Value="#2980B9"/>
+                                                                    </Trigger>
+                                                                </ControlTemplate.Triggers>
+                                                            </ControlTemplate>
+                                                        </Button.Template>
+                                                    </Button>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <StackPanel Visibility="{Binding EstAutreDestinataire, Converter={StaticResource BoolToVis}}">
+                                            <TextBlock Text="Destinataire *" Style="{StaticResource ChampLabel}" Foreground="#C0392B"/>
+                                            <TextBox Text="{Binding DestinataireAutre, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource ChampSaisie}"
+                                                     ToolTip="Ex. « Avocat de la mère », « Club de football », « Employeur du père »"/>
+                                        </StackPanel>
+                                        <TextBlock Text="Nom / adresse (facultatif, en « À l'attention de »)" Style="{StaticResource ChampLabel}"/>
+                                        <TextBox Text="{Binding NomDestinataire, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource ChampSaisie}"/>
+
+                                        <!-- 2. Ce que je veux dire -->
+                                        <DockPanel Margin="0,12,0,4">
+                                            <Button DockPanel.Dock="Right" Command="{Binding DicterCommand}" Padding="8,2" FontSize="11"
+                                                    Cursor="Hand" ToolTip="Dicter (Whisper) — un second clic arrête">
+                                                <Button.Style>
+                                                    <Style TargetType="Button">
+                                                        <Setter Property="Content" Value="🎤 Dicter"/>
+                                                        <Setter Property="Background" Value="White"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding EnDictee}" Value="True">
+                                                                <Setter Property="Content" Value="⏹ Arrêter"/>
+                                                                <Setter Property="Background" Value="#FADBD8"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Button.Style>
+                                            </Button>
+                                            <TextBlock Text="2. CE QUE JE VEUX DIRE" FontSize="10.5" FontWeight="Bold" Foreground="#7B8FA5"
+                                                       VerticalAlignment="Center"/>
+                                        </DockPanel>
+                                        <TextBox Text="{Binding CeQueJeVeuxDire, UpdateSourceTrigger=PropertyChanged}"
+                                                 Style="{StaticResource ChampSaisie}" AcceptsReturn="True" MinHeight="90" MaxHeight="200"
+                                                 VerticalScrollBarVisibility="Auto"
+                                                 ToolTip="Le but du courrier et ce qui doit y figurer : c'est le cœur du courrier"/>
+
+                                        <!-- Options (reprises du mode Console) : toujours affichées -->
+                                        <TextBlock Text="OPTIONS" FontSize="10.5" FontWeight="Bold" Foreground="#7B8FA5" Margin="0,12,0,2"/>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="8"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto"/>
+                                                <RowDefinition Height="Auto"/>
+                                                <RowDefinition Height="Auto"/>
+                                            </Grid.RowDefinitions>
+                                            <StackPanel Grid.Row="0" Grid.Column="0">
+                                                <TextBlock Text="Ton" Style="{StaticResource ChampLabel}"/>
+                                                <ComboBox ItemsSource="{Binding OptionsTons}" SelectedItem="{Binding Ton}" FontSize="11"
+                                                          ToolTip="Automatique : le ton du destinataire"/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Row="0" Grid.Column="2">
+                                                <TextBlock Text="Longueur" Style="{StaticResource ChampLabel}"/>
+                                                <ComboBox ItemsSource="{Binding OptionsLongueurs}" SelectedItem="{Binding Longueur}" FontSize="11"/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Row="1" Grid.Column="0">
+                                                <TextBlock Text="Format" Style="{StaticResource ChampLabel}"/>
+                                                <ComboBox ItemsSource="{Binding OptionsFormats}" SelectedItem="{Binding Format}" FontSize="11"/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Row="1" Grid.Column="2">
+                                                <TextBlock Text="Niveau de prudence" Style="{StaticResource ChampLabel}"/>
+                                                <ComboBox ItemsSource="{Binding OptionsPrudences}" SelectedItem="{Binding Prudence}" FontSize="11"/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Row="2" Grid.Column="0">
+                                                <TextBlock Text="Urgence" Style="{StaticResource ChampLabel}"/>
+                                                <ComboBox ItemsSource="{Binding OptionsUrgences}" SelectedItem="{Binding Urgence}" FontSize="11"/>
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <!-- 3. Sources -->
+                                        <TextBlock Text="3. MED S'APPUIE SUR" FontSize="10.5" FontWeight="Bold" Foreground="#7B8FA5" Margin="0,12,0,4"/>
+                                        <TextBlock Text="⏳ Lecture du dossier..." FontSize="11" Foreground="#7B8FA5"
+                                                   Visibility="{Binding ContexteEnChargement, Converter={StaticResource BoolToVis}}"/>
+                                        <ItemsControl ItemsSource="{Binding Sources}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <CheckBox IsChecked="{Binding EstCoche}" Margin="0,2" Cursor="Hand">
+                                                        <TextBlock Text="{Binding Libelle}" FontSize="11.5" TextWrapping="Wrap"/>
+                                                    </CheckBox>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <Button Content="📖 Voir ce que Med lira" Command="{Binding VoirContexteCommand}"
+                                                HorizontalAlignment="Left" Margin="0,6,0,0" Padding="10,4" FontSize="11"
+                                                Background="White" Foreground="#1F618D" BorderBrush="#AED6F1" Cursor="Hand"
+                                                ToolTip="Le dossier tel que Med le lira : sources et texte"/>
+
+                                        <!-- Ce qui manque, avant de rédiger -->
+                                        <ItemsControl ItemsSource="{Binding Manques}" Margin="0,10,0,0">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock Text="{Binding StringFormat=⚠ {0}}" FontSize="11" Foreground="#B9770E"
+                                                               TextWrapping="Wrap" Margin="0,1"/>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </StackPanel>
+                            </ScrollViewer>
+
+                            <StackPanel Grid.Row="1" Margin="16,8,16,14">
+                                <Button Content="✍ Rédiger" Command="{Binding RedigerCommand}"
+                                        Style="{StaticResource BoutonAction}" Background="#2980B9"
+                                        HorizontalAlignment="Stretch" Margin="0" FontSize="13" FontWeight="SemiBold"/>
+                                <TextBlock Text="{Binding StatusMessage}" FontSize="11" Foreground="#5D6D7E"
+                                           TextWrapping="Wrap" Margin="0,8,0,0"/>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- ═══ DROITE : la page du courrier ═══ -->
+                    <Grid Grid.Column="1">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+
+                        <!-- Plusieurs courriers : un onglet par courrier -->
+                        <ListBox Grid.Row="0" ItemsSource="{Binding Courriers}" SelectedItem="{Binding CourrierAffiche}"
+                                 Margin="24,14,24,0" BorderThickness="0" Background="Transparent"
+                                 Visibility="{Binding PlusieursCourriers, Converter={StaticResource BoolToVis}}">
+                            <ListBox.ItemsPanel>
+                                <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                            </ListBox.ItemsPanel>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Orientation="Horizontal" Margin="10,4">
+                                        <TextBlock Text="{Binding Libelle}" FontSize="12"/>
+                                        <TextBlock Text=" ⏳" FontSize="12" Foreground="#2980B9"
+                                                   Visibility="{Binding EnCours, Converter={StaticResource BoolToVis}}"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+
+                        <!-- La page -->
+                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="24,14">
+                            <Grid>
+                                <TextBlock Text="Choisissez à gauche un courrier type ou un courrier personnalisé, puis « Rédiger »."
+                                           FontSize="14" Foreground="#95A5A6" HorizontalAlignment="Center" Margin="0,80,0,0">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding CourrierAffiche}" Value="{x:Null}">
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+
+                                <StackPanel DataContext="{Binding CourrierAffiche}" MaxWidth="760" HorizontalAlignment="Center">
+                                    <StackPanel.Style>
+                                        <Style TargetType="StackPanel">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding}" Value="{x:Null}">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </StackPanel.Style>
+
+                                    <Border Background="White" BorderBrush="#D5DBDB" BorderThickness="1" Padding="56,44" MinHeight="600">
+                                        <Border.Effect>
+                                            <DropShadowEffect ShadowDepth="2" BlurRadius="10" Opacity="0.18"/>
+                                        </Border.Effect>
+                                        <StackPanel>
+                                            <!-- Posé par le programme, pas par l'IA -->
+                                            <TextBlock FontSize="13" Foreground="#2C3E50" FontFamily="Calibri">
+                                                <Run Text="À l'attention de : "/><Run Text="{Binding Destinataire, Mode=OneWay}"/>
+                                            </TextBlock>
+                                            <DockPanel Margin="0,16,0,18">
+                                                <TextBlock Text="Objet : " FontSize="15" FontWeight="Bold" Foreground="#2C3E50"
+                                                           FontFamily="Calibri" VerticalAlignment="Top"/>
+                                                <TextBox Text="{Binding Objet, UpdateSourceTrigger=PropertyChanged}"
+                                                         IsReadOnly="{Binding EnCours}" TextWrapping="Wrap" BorderThickness="0"
+                                                         Background="Transparent" FontSize="15" FontWeight="Bold" Foreground="#2C3E50"
+                                                         FontFamily="Calibri" Padding="0" ToolTip="Objet modifiable"/>
+                                            </DockPanel>
+                                            <TextBox Text="{Binding Texte, UpdateSourceTrigger=PropertyChanged}"
+                                                     IsReadOnly="{Binding EnCours}"
+                                                     AcceptsReturn="True" TextWrapping="Wrap" BorderThickness="0"
+                                                     FontFamily="Calibri" FontSize="14" Foreground="#1C2833"
+                                                     Background="Transparent" MinHeight="380"/>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <!-- La note : une fois le courrier personnalisé enregistré, sans obligation -->
+                                    <Border DataContext="{Binding Notation}" Background="#FEF9E7" BorderBrush="#F7DC6F"
+                                            BorderThickness="1" CornerRadius="6" Padding="12,8" Margin="0,10,0,0"
+                                            Visibility="{Binding Converter={StaticResource NonNulVisible}}">
+                                        <StackPanel>
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="Votre note (pour l'apprentissage de Med) :" FontSize="12"
+                                                           Foreground="#7D6608" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                                <ItemsControl ItemsSource="{Binding Etoiles}" ItemTemplate="{StaticResource EtoileTemplate}">
+                                                    <ItemsControl.ItemsPanel>
+                                                        <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+                                                    </ItemsControl.ItemsPanel>
+                                                </ItemsControl>
+                                                <TextBlock Text="facultatif" FontSize="10.5" FontStyle="Italic" Foreground="#B7950B"
+                                                           VerticalAlignment="Center" Margin="10,0,0,0"/>
+                                            </StackPanel>
+                                            <StackPanel Visibility="{Binding DemandeCommentaire, Converter={StaticResource BoolToVis}}" Margin="0,6,0,0">
+                                                <TextBlock Text="Qu'est-ce qui n'allait pas ? (trop long, trop technique, ton…)" FontSize="11"
+                                                           Foreground="#7D6608"/>
+                                                <TextBox Text="{Binding Commentaire, UpdateSourceTrigger=LostFocus}" FontSize="12"
+                                                         Padding="6,4" Margin="0,3,0,0" BorderBrush="#F7DC6F"/>
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <!-- Vérification sans IA -->
+                                    <ItemsControl ItemsSource="{Binding Alertes}" Margin="0,10,0,0">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Background="#FDEBD0" BorderBrush="#E59866" BorderThickness="1"
+                                                        CornerRadius="4" Padding="10,6" Margin="0,0,0,4">
+                                                    <TextBlock Text="{Binding StringFormat=⚠ {0}}" FontSize="12"
+                                                               Foreground="#A04000" TextWrapping="Wrap"/>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </Grid>
+                        </ScrollViewer>
+
+                        <!-- Actions -->
+                        <Border Grid.Row="2" Background="White" BorderBrush="#D6E2EC" BorderThickness="0,1,0,0"
+                                Padding="24,10" CornerRadius="0,0,8,0">
+                            <DockPanel>
+                            <!-- Retoucher : une consigne courte retravaille le texte, sans tout refaire -->
+                            <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center"
+                                        Visibility="{Binding CourrierAffiche, Converter={StaticResource NonNulVisible}}">
+                                <TextBlock Text="Retoucher :" FontSize="12" Foreground="#5D6D7E" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                <TextBox Text="{Binding ConsigneRetouche, UpdateSourceTrigger=PropertyChanged}" Width="300"
+                                         FontSize="12" Padding="6,4" BorderBrush="#C8D6E5" VerticalContentAlignment="Center"
+                                         ToolTip="Ex. « plus court », « enlève le diagnostic », « ton plus chaleureux »">
+                                    <TextBox.InputBindings>
+                                        <KeyBinding Key="Return" Command="{Binding RetoucherCommand}"/>
+                                    </TextBox.InputBindings>
+                                </TextBox>
+                                <Button Content="↻" Command="{Binding RetoucherCommand}" Style="{StaticResource BoutonAction}"
+                                        Background="#8E44AD" Padding="12,5" Margin="6,0,0,0" ToolTip="Appliquer la retouche (Entrée)"/>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                <Button Content="💾 Enregistrer" Command="{Binding EnregistrerCommand}"
+                                        Style="{StaticResource BoutonAction}" Background="#27AE60"/>
+                                <Button Content="🖨 Imprimer" Command="{Binding ImprimerCommand}"
+                                        Style="{StaticResource BoutonAction}" Background="#2980B9"/>
+                                <Button Content="📄 PDF" Command="{Binding PdfCommand}"
+                                        Style="{StaticResource BoutonAction}" Background="#C0392B"/>
+                                <Button Content="→ Pilotage" Command="{Binding PilotageCommand}"
+                                        Style="{StaticResource BoutonAction}" Background="#7F8C8D" Margin="0"
+                                        ToolTip="Ajouter aux pièces jointes de Pilotage (en PDF)"/>
+                            </StackPanel>
+                            </DockPanel>
+                        </Border>
+                    </Grid>
+                </Grid>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

@@ -48,6 +48,29 @@ namespace MedCompanion.Models
         public const string SecretaireProviderDefaut = "LlamaCpp";
         public const string SecretaireModeleDefaut   = "gemma4-qat-mtp";
 
+        /// <summary>Courriers écrits depuis la consultation (PLAN_COURRIERS_CONSULTATION.md).</summary>
+        public const string PhaseCourriers = "Courriers";
+
+        /// <summary>
+        /// Courrier type : un texte de base validé, que le modèle ne fait qu'accorder au patient.
+        /// Gemma par défaut — explicitement, et non « le modèle courant » : la tâche est courte
+        /// et Qwen n'y apporterait que de l'attente.
+        /// </summary>
+        public const string EtapeCourrierType = "courrier_type";
+
+        /// <summary>
+        /// Courrier personnalisé : rédigé à partir du dossier condensé et de ce que dit le
+        /// médecin. Étape de rédaction et de ton : Qwen par défaut.
+        /// </summary>
+        public const string EtapeCourrierPersonnalise = "courrier_personnalise";
+        public const string CourrierPersonnaliseModeleDefaut = "Qwen3.8-27B";
+
+        /// <summary>
+        /// Mémoire courrier : mise à jour des fiches par destinataire, le soir, consultations
+        /// finies (PLAN_COURRIERS_CONSULTATION.md, étape 5). Le temps ne compte pas : Qwen.
+        /// </summary>
+        public const string EtapeMemoireCourrier = "memoire_courrier";
+
         public static readonly IReadOnlyList<EtapeConsultation> Toutes = new[]
         {
             new EtapeConsultation
@@ -125,6 +148,28 @@ namespace MedCompanion.Models
                 Id = "suivi_extraction", Phase = PhaseSuivi,
                 Libelle = "Extraction consultation de suivi",
                 Description = "Segment de suivi → puces cliniques et mots gardés."
+            },
+
+            new EtapeConsultation
+            {
+                Id = EtapeCourrierType, Phase = PhaseCourriers,
+                Libelle = "Courrier type",
+                Description = "Accorde un texte de base validé au patient (il/elle, âge, classe) et y intègre "
+                            + "les précisions du médecin. Tâche courte : un modèle léger suffit."
+            },
+            new EtapeConsultation
+            {
+                Id = EtapeCourrierPersonnalise, Phase = PhaseCourriers,
+                Libelle = "Courrier personnalisé",
+                Description = "Rédige un courrier à partir du dossier condensé (≈ 15 000 caractères) et de ce que dit "
+                            + "le médecin, au ton du destinataire. Longue entrée, étape de rédaction."
+            },
+            new EtapeConsultation
+            {
+                Id = EtapeMemoireCourrier, Phase = PhaseCourriers,
+                Libelle = "Mémoire courrier (le soir)",
+                Description = "Le soir, consultations finies : tire des courriers notés des règles d'écriture par "
+                            + "destinataire. Personne n'attend : le modèle le plus juste."
             },
 
             new EtapeConsultation

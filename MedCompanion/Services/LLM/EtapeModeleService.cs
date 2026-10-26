@@ -191,6 +191,29 @@ namespace MedCompanion.Services.LLM
                         Provider = EtapesConsultation.SecretaireProviderDefaut,
                         Model    = EtapesConsultation.SecretaireModeleDefaut
                     };
+
+                // Même raison pour le courrier type : sans affectation, il hériterait du modèle
+                // courant — souvent Qwen, lent pour un simple accord de texte.
+                if (!_affectations.ContainsKey(EtapesConsultation.EtapeCourrierType))
+                    _affectations[EtapesConsultation.EtapeCourrierType] = new AffectationEtape
+                    {
+                        Provider = EtapesConsultation.SecretaireProviderDefaut,
+                        Model    = EtapesConsultation.SecretaireModeleDefaut
+                    };
+
+                if (!_affectations.ContainsKey(EtapesConsultation.EtapeMemoireCourrier))
+                    _affectations[EtapesConsultation.EtapeMemoireCourrier] = new AffectationEtape
+                    {
+                        Provider = EtapesConsultation.SecretaireProviderDefaut,
+                        Model    = EtapesConsultation.CourrierPersonnaliseModeleDefaut
+                    };
+
+                if (!_affectations.ContainsKey(EtapesConsultation.EtapeCourrierPersonnalise))
+                    _affectations[EtapesConsultation.EtapeCourrierPersonnalise] = new AffectationEtape
+                    {
+                        Provider = EtapesConsultation.SecretaireProviderDefaut,
+                        Model    = EtapesConsultation.CourrierPersonnaliseModeleDefaut
+                    };
             }
         }
 

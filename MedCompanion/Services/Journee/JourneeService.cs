@@ -158,6 +158,7 @@ namespace MedCompanion.Services.Journee
                 }
 
                 DeduireEtat(rv, jour, maintenant, lecteur, signaux);
+                AjouterCourriers(rv, jour);
                 fil.RendezVous.Add(rv);
             }
 
@@ -260,6 +261,22 @@ namespace MedCompanion.Services.Journee
             }
 
             rv.Etat = fenetrePassee ? EtatRendezVous.SansNouvelles : EtatRendezVous.AVenir;
+        }
+
+        /// <summary>
+        /// Les courriers du jour de ce patient. Seulement sur un dossier sûr : sans lui, Med ne lit
+        /// aucun dossier, il pourrait lire celui d'un autre enfant.
+        /// </summary>
+        private void AjouterCourriers(RendezVousDuJour rv, DateTime jour)
+        {
+            if (rv.Dossier.Length == 0 || rv.Etat == EtatRendezVous.Annule) return;
+            try
+            {
+                foreach (var c in Courriers.CourriersDossierService.Lister(Path.Combine(_patients, rv.Dossier))
+                                           .Where(c => c.Date.Date == jour).OrderBy(c => c.Date))
+                    rv.Courriers.Add($"{c.Type} à {c.Date:HH'h'mm}");
+            }
+            catch { /* un courrier illisible ne doit pas gêner le fil */ }
         }
 
         private static EtatRendezVous? EtatDepuisDoctolib(string statut)

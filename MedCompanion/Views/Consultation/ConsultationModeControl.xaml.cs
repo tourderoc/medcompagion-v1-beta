@@ -497,6 +497,95 @@ categorie: {document.Category ?? "Documents"}
             }
         }
 
+        // ── Courriers (PLAN_COURRIERS_CONSULTATION.md) ──────────────────────
+
+        private CourrierViewModel? _courrier;
+
+        /// <summary>Un courrier vient d'être enregistré : MainWindow rafraîchit l'onglet Courriers de la Console.</summary>
+        public event EventHandler? CourrierSavedToPatient;
+
+        /// <summary>Un courrier (.docx) est à ajouter aux pièces jointes de Pilotage.</summary>
+        public event EventHandler<string>? CourrierPilotageRequested;
+
+        public void InitializeCourriers(LetterService letterService, ILLMService llm, DocxToPdfService docxToPdf, PathService pathService,
+                                        WhisperStreamingService? whisper = null, LetterRatingService? notes = null)
+        {
+            // La dictée du courrier : le Whisper partagé, comme le poste de Med. Il refuse s'il
+            // sert déjà à la dictée de la consultation.
+            _courrier = new CourrierViewModel(
+                new Services.Courriers.CourriersTypesService(pathService),
+                new Services.Courriers.CourrierRedactionService(llm, _etapeModelesEnAttente),
+                letterService, docxToPdf,
+                whisper != null ? new Services.Voice.WhisperVoiceInputService(whisper) : null,
+                notes);
+            _courrier.CourrierNote += (_, _) => _ = _viewModel?.ActualiserCourriersANoterAsync();
+
+            // La mémoire courrier (étape 5) : lue à chaque rédaction personnalisée, mise à jour le soir.
+            if (notes != null)
+            {
+                var racineDocuments = Path.GetDirectoryName(pathService.GetBasePatientsDirectory()) ?? pathService.GetBasePatientsDirectory();
+                MemoireCourrier = new Services.Courriers.MemoireCourrierService(racineDocuments, notes, llm, _etapeModelesEnAttente);
+                _courrier.Memoire = MemoireCourrier;
+            }
+            _courrier.CourrierEnregistre += (_, _) =>
+            {
+                _viewModel?.LoadCourriersDossier(); // l'intercalaire Courriers du dossier bleu
+                CourrierSavedToPatient?.Invoke(this, EventArgs.Empty);
+            };
+            _viewModel ??= DataContext as ConsultationModeViewModel;
+            _viewModel?.InjectCourrierServices(letterService, docxToPdf, notes);
+            if (_viewModel != null)
+            {
+                _viewModel.CourrierSupprime += (_, _) => CourrierSavedToPatient?.Invoke(this, EventArgs.Empty);
+                _viewModel.ModifierCourrierDemande += (_, item) =>
+                {
+                    if (_viewModel.CurrentPatient is not { } patient || _courrier == null) return;
+                    if (!_courrier.Ouvrir(patient)) return;
+                    _courrier.OuvrirExistant(item);
+                    CourrierOverlay.Visibility = Visibility.Visible;
+                    CourrierOverlay.Focus();
+                };
+            }
+            _courrier.EnvoiPilotageDemande += (_, docx) => CourrierPilotageRequested?.Invoke(this, docx);
+            _courrier.FermetureDemandee += (_, _) => CourrierOverlay.Visibility = Visibility.Collapsed;
+            CourrierOverlay.DataContext = _courrier;
+        }
+
+        /// <summary>La mémoire courrier, créée par InitializeCourriers ; MainWindow y branche le déclencheur du soir.</summary>
+        public Services.Courriers.MemoireCourrierService? MemoireCourrier { get; private set; }
+
+        /// <summary>Le déclencheur du soir (posé par MainWindow) : sert aussi à « Apprendre maintenant ».</summary>
+        public Services.Courriers.PlanificateurApprentissage? PlanificateurApprentissage { get; set; }
+
+        /// <summary>Une rédaction de courrier est en cours : l'apprentissage du soir attend.</summary>
+        public bool CourrierOccupe => _courrier?.IsBusy == true;
+
+        private void MedMemoireCourrierBtn_Click(object sender, RoutedEventArgs e)
+        {
+            if (MemoireCourrier == null) return;
+            var planificateur = PlanificateurApprentissage;
+            new Courrier.MemoireCourrierWindow(MemoireCourrier,
+                planificateur == null ? null : () => planificateur.LancerAsync("à la demande du médecin"))
+            {
+                Owner = Window.GetWindow(this)
+            }.Show();
+        }
+
+        private void MedCourrierBtn_Click(object sender, RoutedEventArgs e)
+        {
+            _viewModel ??= DataContext as ConsultationModeViewModel;
+            var patient = _viewModel?.CurrentPatient;
+            if (patient == null || _courrier == null)
+            {
+                MessageBox.Show(patient == null ? "Veuillez d'abord sélectionner un patient." : "Les courriers ne sont pas prêts.",
+                    "Courrier", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            if (!_courrier.Ouvrir(patient)) return;
+            CourrierOverlay.Visibility = Visibility.Visible;
+            CourrierOverlay.Focus();
+        }
+
         private void MedInfographiesBtn_Click(object sender, RoutedEventArgs e)
         {
             _viewModel ??= DataContext as ConsultationModeViewModel;

@@ -30,7 +30,7 @@ namespace MedCompanion.ViewModels
     /// ViewModel pour le Mode Consultation
     /// Gère l'état de l'interface adaptative (travail/dossier) et Med assistant
     /// </summary>
-    public class ConsultationModeViewModel : INotifyPropertyChanged
+    public partial class ConsultationModeViewModel : INotifyPropertyChanged
     {
         /// <summary>
         /// Émis dès qu'une note est sauvegardée dans le dossier patient depuis le mode Consultation
@@ -11120,6 +11120,7 @@ source: ""MedCompanion""
         public void LoadPatientDocumentsFromDisk()
         {
             PatientDocumentsList.Clear();
+            LoadCourriersDossier(); // intercalaire Courriers du même onglet DOCS
             if (_currentPatient == null || string.IsNullOrEmpty(_currentPatient.DirectoryPath))
             {
                 OnPropertyChanged(nameof(HasPatientDocuments));

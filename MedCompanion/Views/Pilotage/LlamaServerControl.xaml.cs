@@ -251,6 +251,7 @@ namespace MedCompanion.Views.Pilotage
                          EtapesConsultation.PhaseCartographie,
                          EtapesConsultation.PhaseEnvironnement,
                          EtapesConsultation.PhaseSuivi,
+                         EtapesConsultation.PhaseCourriers,
                          EtapesConsultation.PhasePosteMed
                      })
                 stack.Children.Add(BuildPhase(phase));
