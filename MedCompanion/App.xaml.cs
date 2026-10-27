@@ -66,9 +66,74 @@ public partial class App : Application
         catch { /* journaliser ne doit jamais aggraver la situation */ }
     }
 
+    // ── Une seule instance de Med ───────────────────────────────────────────
+    // Le réveil du matin relance Med chaque jour de travail (ReveilMatin) ; or le PC s'endort
+    // souvent Med ouvert. Le second lancement transmet alors son signal au Med déjà ouvert —
+    // « c'est le matin » ou « montre-toi » — puis s'arrête.
+
+    private static System.Threading.Mutex? _instance;
+    private const string NomInstance = "MedCompanion.Instance";
+    private const string NomSignalReveil = "MedCompanion.Reveil";
+    private const string NomSignalAfficher = "MedCompanion.Afficher";
+
+    /// <summary>Lancé par la tâche du réveil (argument « --reveil »).</summary>
+    public static bool LanceParReveil { get; private set; }
+
+    /// <summary>Faux si un autre Med tourne déjà : il a reçu le signal, on s'arrête.</summary>
+    private bool PrendreInstance(bool reveil)
+    {
+        _instance = new System.Threading.Mutex(true, NomInstance, out var premier);
+        if (!premier)
+        {
+            try
+            {
+                using var signal = System.Threading.EventWaitHandle.OpenExisting(reveil ? NomSignalReveil : NomSignalAfficher);
+                signal.Set();
+            }
+            catch { /* l'autre Med démarre encore : rien à lui dire */ }
+            return false;
+        }
+
+        foreach (var (nom, action) in new (string, System.Action)[]
+                 {
+                     (NomSignalReveil, () => (MainWindow as MedCompanion.MainWindow)?.SurReveilDuMatin()),
+                     (NomSignalAfficher, () =>
+                     {
+                         if (MainWindow == null) return;
+                         if (MainWindow.WindowState == WindowState.Minimized) MainWindow.WindowState = WindowState.Normal;
+                         MainWindow.Activate();
+                     })
+                 })
+        {
+            var attente = new System.Threading.EventWaitHandle(false, System.Threading.EventResetMode.AutoReset, nom);
+            var fil = new System.Threading.Thread(() =>
+            {
+                while (true)
+                {
+                    attente.WaitOne();
+                    Dispatcher.BeginInvoke(action);
+                }
+            }) { IsBackground = true, Name = nom };
+            fil.Start();
+        }
+        return true;
+    }
+
     private void Application_Startup(object sender, StartupEventArgs e)
     {
         InstallGlobalErrorHandlers();
+
+        LanceParReveil = e.Args.Any(a => string.Equals(a, Services.Systeme.ReveilMatin.Argument, System.StringComparison.OrdinalIgnoreCase));
+        if (!PrendreInstance(LanceParReveil))
+        {
+            Shutdown();
+            return;
+        }
+
+        // Réveillé par la tâche du matin : le moteur local se charge pendant que l'écran de
+        // connexion attend le médecin. Il ne donne accès à aucune donnée patient.
+        if (LanceParReveil)
+            _ = MedCompanion.Services.LLM.LlamaCppServerManager.EnsureRunningAsync();
 
         var authService = new AuthenticationService();
 
@@ -152,5 +217,7 @@ public partial class App : Application
         EcranChargementWindow.Fermer();
         mainWindow.Show();
         mainWindow.Activate();
+
+        if (LanceParReveil) mainWindow.SurReveilDuMatin();
     }
 }

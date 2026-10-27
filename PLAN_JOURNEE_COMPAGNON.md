@@ -91,6 +91,18 @@ Med suit la journée de travail. Aujourd'hui, une consultation peut se terminer 
 4. **Le récapitulatif du soir**, une demi-heure après le dernier rendez-vous : ce qui reste ouvert.
 5. **La capture Doctolib automatique** juste après le déverrouillage, avec vérification de la date affichée avant toute lecture.
 6. **Le réveil à 8 h 20** : une tâche planifiée Windows. Le poste sait se réveiller (S3, minuteurs autorisés). Le mot de passe reste.
+   > **Codé le 26/10/2026, à vérifier au premier matin** (`Services/Systeme/ReveilMatin.cs`).
+   > - **Jours de travail : ceux où l'agenda a des rendez-vous** (décision du médecin). D'après l'agenda, c'est du lundi au samedi selon les semaines, jamais le dimanche. Au-delà de ce que l'agenda connaît (importé par périodes, connu jusqu'au 30/10 au 26/10), repli du lundi au vendredi : un samedi non importé ne réveille pas.
+   > - **L'heure est un calcul (horloge + agenda), jamais une lecture du modèle**, puisqu'Élise peut se tromper d'heure en parlant.
+   > - **La tâche** : « MedCompanion\Réveil du matin ». Déclenchement unique à 8 h 20, réveil du PC (`WakeToRun`), session du médecin sans mot de passe enregistré, pas de rattrapage si le PC était éteint. Elle lance `MedCompanion.exe --reveil`.
+   > - **Med la remet à l'heure** au démarrage puis toutes les 30 minutes, et seulement si le prochain réveil a changé (`reveil-matin.json` dans AppData).
+   > - **Une seule instance de Med** (`App.xaml.cs`, mutex). Un second lancement transmet son signal au Med déjà ouvert, le cas le plus fréquent puisque le PC s'endort Med ouvert : « c'est le matin » (`--reveil`) ou « montre-toi » (double-clic), puis s'arrête.
+   > - **Au réveil** (`MainWindow.SurReveilDuMatin`) :
+   >   - le moteur local se charge, même avant l'écran de connexion si Med vient d'être lancé, puisqu'il ne donne accès à aucune donnée patient ;
+   >   - Whisper est préchargé ;
+   >   - l'apprentissage des courriers en retard est lancé.
+   > - **Limite :** un PC **éteint** ne se rallume pas ainsi (il faudrait le réveil par horloge du BIOS).
+   > - **Note :** la création de la tâche depuis la session Claude Code a été refusée (réglage durable de Windows). C'est Med qui la crée à son lancement. Pour la retirer : Planificateur de tâches → dossier MedCompanion, ou `schtasks /Delete /TN "MedCompanion\Réveil du matin" /F`.
 
 ## Rôle 2 — Le collègue (à faire)
 

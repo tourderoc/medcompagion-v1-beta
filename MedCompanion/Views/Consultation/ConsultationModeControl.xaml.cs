@@ -598,6 +598,22 @@ categorie: {document.Category ?? "Documents"}
             fenetre.ShowDialog();
         }
 
+        /// <summary>
+        /// Texte illisible à l'import ou au scan : la fenêtre « lire par vision / ranger sans
+        /// lecture ». Ouverte sur le fil de l'interface, d'où qu'arrive la question.
+        /// </summary>
+        private Func<Task<(DocumentService.ChoixIllisible, string)>> QuestionIllisible(string nomFichier)
+            => () => Dispatcher.InvokeAsync(() =>
+               {
+                   if (_viewModel != null) _viewModel.MedDocumentStatus = "Texte illisible : que faire du document ?";
+                   var fenetre = new DocumentIllisibleWindow(nomFichier) { Owner = Window.GetWindow(this) };
+                   fenetre.ShowDialog();
+                   return (fenetre.Choix, fenetre.Categorie);
+               }).Task;
+
+        private void StatutImport(string message)
+            => Dispatcher.BeginInvoke(() => { if (_viewModel != null) _viewModel.MedDocumentStatus = message; });
+
         private async void MedImportDocBtn_Click(object sender, RoutedEventArgs e)
         {
             _viewModel ??= DataContext as ConsultationModeViewModel;
@@ -622,11 +638,19 @@ categorie: {document.Category ?? "Documents"}
             try
             {
                 var (success, document, message) = await _documentService.ImportDocumentAsync(
-                    dlg.FileName, _viewModel.CurrentPatient.NomComplet);
+                    dlg.FileName, _viewModel.CurrentPatient.NomComplet,
+                    QuestionIllisible(Path.GetFileName(dlg.FileName)), StatutImport);
 
                 if (success && document != null && document.IsFormulaireCompletion)
                 {
                     TraiterFormulaireCompletion(document);
+                }
+                else if (success && document != null && string.IsNullOrEmpty(document.ExtractedText))
+                {
+                    // Rangé sans lecture : rien à synthétiser, il ne pèse pas dans les synthèses.
+                    _viewModel.LoadPatientBilansFromDisk();
+                    _viewModel.LoadPatientDocumentsFromDisk();
+                    _viewModel.MedDocumentStatus = $"📁 {document.FileName} → {document.Category} (sans lecture)";
                 }
                 else if (success && document != null)
                 {
@@ -732,11 +756,19 @@ categorie: {document.Category ?? "Documents"}
             try
             {
                 var (success, document, message) = await _documentService.ImportDocumentAsync(
-                    scanDialog.ScannedFilePath, _viewModel.CurrentPatient.NomComplet);
+                    scanDialog.ScannedFilePath, _viewModel.CurrentPatient.NomComplet,
+                    QuestionIllisible("le document scanné"), StatutImport);
 
                 if (success && document != null && document.IsFormulaireCompletion)
                 {
                     TraiterFormulaireCompletion(document, autoFill: true);
+                }
+                else if (success && document != null && string.IsNullOrEmpty(document.ExtractedText))
+                {
+                    // Rangé sans lecture : rien à synthétiser, il ne pèse pas dans les synthèses.
+                    _viewModel.LoadPatientBilansFromDisk();
+                    _viewModel.LoadPatientDocumentsFromDisk();
+                    _viewModel.MedDocumentStatus = $"📁 {document.FileName} → {document.Category} (sans lecture)";
                 }
                 else if (success && document != null)
                 {

@@ -115,9 +115,112 @@ namespace MedCompanion.Services
             }
         }
 
+        /// <summary>Que faire d'un document dont le texte ne s'extrait pas (scan, photo, manuscrit).</summary>
+        public enum ChoixIllisible { Vision, SansLecture, Annuler }
+
+        /// <summary>Le texte extrait est-il vide ou un message d'échec plutôt qu'un contenu ?</summary>
+        private static bool EstIllisible(string? texte)
+            => string.IsNullOrWhiteSpace(texte)
+            || texte.TrimStart().StartsWith("[Erreur extraction", StringComparison.OrdinalIgnoreCase)
+            || texte.Trim() == "[OCR à implémenter]";
+
+        /// <param name="quandIllisible">
+        /// Si fourni (mode Consultation, 27/10/2026) : un document sans texte lisible n'est plus un
+        /// échec. On demande au médecin : lecture par vision, ou classement sans lecture dans la
+        /// catégorie qu'il choisit. Sans lui (mode Console), le comportement d'avant est gardé.
+        /// </param>
         public async Task<(bool success, PatientDocument? document, string message)> ImportDocumentAsync(
             string sourceFilePath,
-            string nomComplet)
+            string nomComplet,
+            Func<Task<(ChoixIllisible choix, string categorie)>>? quandIllisible,
+            Action<string>? statut = null)
+        {
+            if (quandIllisible == null) return await ImportDocumentAsync(sourceFilePath, nomComplet);
+            if (!File.Exists(sourceFilePath)) return (false, null, "Le fichier source n'existe pas.");
+
+            var extension = Path.GetExtension(sourceFilePath).ToLowerInvariant();
+            var texte = extension is ".jpg" or ".jpeg" or ".png" ? "" : await ExtractTextFromFileAsync(sourceFilePath);
+            if (!EstIllisible(texte)) return await ImportDocumentAsync(sourceFilePath, nomComplet);
+
+            var (choix, categorie) = await quandIllisible();
+            switch (choix)
+            {
+                case ChoixIllisible.Annuler:
+                    return (false, null, "Import annulé.");
+
+                case ChoixIllisible.SansLecture:
+                    return await ImporterSansLectureAsync(sourceFilePath, nomComplet, categorie, "texte illisible (scan, photo ou écrit à la main)");
+
+                default:
+                    var lecture = await Documents.LectureVisionDocument.LireAsync(sourceFilePath, statut);
+                    if (!lecture.Lu)
+                    {
+                        // La vision n'a rien pu lire : le document entre quand même au dossier.
+                        var (ok, doc, _) = await ImporterSansLectureAsync(sourceFilePath, nomComplet, categorie,
+                            $"la lecture par vision n'a rien donné ({lecture.Erreur})");
+                        return (ok, doc, ok ? $"Lecture impossible ({lecture.Erreur}) : document classé sans lecture." : "Import impossible.");
+                    }
+
+                    statut?.Invoke("⏳ Analyse du texte lu…");
+                    var resultat = await ImportDocumentAsync(sourceFilePath, nomComplet, texteImpose: lecture.Texte);
+                    if (resultat.success && resultat.document != null)
+                    {
+                        var mention = lecture.Partiel
+                            ? $"[Lu par vision, partiellement ({lecture.PagesLues}/{lecture.PagesTotal} pages) — à vérifier sur l'original] "
+                            : "[Lu par vision — à vérifier sur l'original] ";
+                        resultat.document.Summary = mention + resultat.document.Summary;
+                        await SaveDocumentToIndexAsync(nomComplet, resultat.document);
+                    }
+                    return resultat;
+            }
+        }
+
+        /// <summary>
+        /// Range le fichier dans le dossier du patient sans en lire le contenu : il est au moins
+        /// là, consultable en PDF / image. Pas de synthèse, pas de poids dans les synthèses.
+        /// </summary>
+        public async Task<(bool success, PatientDocument? document, string message)> ImporterSansLectureAsync(
+            string sourceFilePath, string nomComplet, string categorie, string raison)
+        {
+            try
+            {
+                EnsureDocumentStructure(nomComplet);
+                if (!DocumentCategories.All.Contains(categorie)) categorie = DocumentCategories.Autres;
+                var fileInfo = new FileInfo(sourceFilePath);
+                var extension = fileInfo.Extension.ToLowerInvariant();
+
+                var baseNom = $"{DateTime.Now:yyyy-MM-dd}_{Path.GetFileNameWithoutExtension(sourceFilePath)}";
+                baseNom = string.Concat(baseNom.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
+                var dossier = Path.Combine(_pathService.GetDocumentsDirectory(nomComplet), categorie);
+                var nom = baseNom + extension;
+                for (int i = 1; File.Exists(Path.Combine(dossier, nom)); i++) nom = $"{baseNom}_{i}{extension}";
+
+                var document = new PatientDocument
+                {
+                    FileName = nom,
+                    Category = categorie,
+                    Summary = $"Importé sans lecture : {raison}. À ouvrir pour le lire.",
+                    ExtractedText = "",
+                    FileSizeBytes = fileInfo.Length,
+                    FileExtension = extension,
+                    DateAdded = DateTime.Now
+                };
+                var destination = Path.Combine(dossier, nom);
+                File.Copy(sourceFilePath, destination, false);
+                document.FilePath = destination;
+                await SaveDocumentToIndexAsync(nomComplet, document);
+                return (true, document, "Document classé sans lecture.");
+            }
+            catch (Exception ex)
+            {
+                return (false, null, $"Erreur lors de l'import : {ex.Message}");
+            }
+        }
+
+        public async Task<(bool success, PatientDocument? document, string message)> ImportDocumentAsync(
+            string sourceFilePath,
+            string nomComplet,
+            string? texteImpose = null)
         {
             try
             {
@@ -140,8 +243,8 @@ namespace MedCompanion.Services
                 // Assurer la structure de dossiers
                 EnsureDocumentStructure(nomComplet);
                 
-                // ÉTAPE 1 : Extraire le texte du document
-                string extractedText = await ExtractTextFromFileAsync(sourceFilePath);
+                // ÉTAPE 1 : Extraire le texte du document — ou celui déjà lu par vision
+                string extractedText = texteImpose ?? await ExtractTextFromFileAsync(sourceFilePath);
                 
                 if (string.IsNullOrWhiteSpace(extractedText))
                 {

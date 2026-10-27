@@ -80,6 +80,32 @@ public partial class MainWindow : Window
 
     /// <summary>Modèle affecté à chaque étape de consultation, et bascule automatique.</summary>
     private Services.LLM.EtapeModeleService _etapeModeles = null!;
+    private Services.Courriers.PlanificateurApprentissage? _planificateurApprentissage;
+
+    /// <summary>
+    /// Le matin d'un jour de travail : réveillé par la tâche Windows (ou signal reçu par le Med
+    /// resté ouvert), Med prépare la journée avant l'arrivée du médecin — moteur local, Whisper,
+    /// apprentissage des courriers en retard. L'écran reste verrouillé.
+    /// </summary>
+    public async void SurReveilDuMatin()
+    {
+        try
+        {
+            StatusTextBlock.Text = "⏰ Réveil du matin : préparation de la journée…";
+            var (llmOk, llmMessage) = await Services.LLM.LlamaCppServerManager.EnsureRunningAsync();
+            if (_whisperStreamingService != null)
+                await new Services.Voice.WhisperVoiceInputService(_whisperStreamingService).PrechargerAsync();
+            if (_planificateurApprentissage != null)
+                await _planificateurApprentissage.VerifierMaintenantAsync();
+            StatusTextBlock.Text = llmOk
+                ? $"⏰ Prêt pour la journée ({DateTime.Now:HH'h'mm}) : moteur local et dictée chargés."
+                : $"⚠️ Réveil du matin : moteur local non démarré ({llmMessage}).";
+        }
+        catch (Exception ex)
+        {
+            StatusTextBlock.Text = $"⚠️ Réveil du matin : {ex.Message}";
+        }
+    }
 
     private WhisperStreamingService? _whisperStreamingService;
     private readonly LLMGatewayService _llmGatewayService; // ✅ NOUVEAU - Gateway centralisé
@@ -498,7 +524,24 @@ AttestationViewModel.AttestationListRefreshRequested += (s, e) => {
             planificateur.Statut += msg => Dispatcher.BeginInvoke(() => StatusTextBlock.Text = msg);
             ConsultationModeContent.PlanificateurApprentissage = planificateur;
             planificateur.Demarrer();
+            _planificateurApprentissage = planificateur;
         }
+
+        // Réveil du matin : la tâche Windows suit l'agenda (8 h 20 les jours de travail). Remise
+        // à l'heure au démarrage puis toutes les 30 minutes — un agenda importé ou lu à l'écran
+        // dans la journée change le prochain jour de travail.
+        void MettreReveilAJour()
+        {
+            var exe = Environment.ProcessPath;
+            if (string.IsNullOrEmpty(exe)) return;
+            var (ok, message) = Services.Systeme.ReveilMatin.MettreAJour(DateTime.Now, new Services.Agenda.AgendaService(), exe);
+            if (message != null) StatusTextBlock.Text = message;
+            if (!ok) System.Diagnostics.Debug.WriteLine($"[ReveilMatin] {message}");
+        }
+        var minuteurReveil = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMinutes(30) };
+        minuteurReveil.Tick += (_, _) => MettreReveilAJour();
+        minuteurReveil.Start();
+        Dispatcher.BeginInvoke(MettreReveilAJour, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
 
         // Quand une note est sauvegardée depuis Consultation → rafraîchir la liste de notes du mode Console
         ConsultationModeContent.NoteSavedToPatient += (_, _) =>

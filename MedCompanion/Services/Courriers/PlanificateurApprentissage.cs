@@ -75,6 +75,9 @@ namespace MedCompanion.Services.Courriers
             return null;
         }
 
+        /// <summary>Regarder tout de suite s'il y a à apprendre (réveil du matin : rattrapage).</summary>
+        public Task VerifierMaintenantAsync() => VerifierAsync();
+
         private async Task VerifierAsync()
         {
             if (_memoire.EnCours) return;
