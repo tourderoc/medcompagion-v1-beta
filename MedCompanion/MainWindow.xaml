@@ -180,8 +180,35 @@
                     </StackPanel>
                 </StackPanel>
 
-                <!-- Barre LLM (Sélecteur + Indicateur) -->
-                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                <!-- Barre LLM (pastilles des cartes au-dessus, sélecteur + indicateur dessous) -->
+                <StackPanel Grid.Column="2" VerticalAlignment="Center">
+
+                <!-- Une pastille par carte qui porte un moteur : état + température, rafraîchies
+                     toutes les 5 s (MainWindow.Cartes.cs, PLAN_MED_DEUX_SERVEURS.md étape 0). -->
+                <StackPanel Orientation="Horizontal" Height="20" Margin="0,-16,0,4">
+                    <Border x:Name="Pastille5060" CornerRadius="10" Padding="8,0" Margin="0,0,6,0"
+                            Background="#F4F6F7" BorderBrush="#D5DBDB" BorderThickness="1">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Ellipse x:Name="Pastille5060Etat" Width="8" Height="8" Fill="#95A5A6" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="Pastille5060Texte" Text="5060 Ti" FontSize="11" Foreground="#2C3E50"
+                                       Margin="5,0,0,0" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="Pastille5060Temp" Text="" FontSize="11" FontWeight="SemiBold"
+                                       Margin="6,0,0,0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Border>
+                    <Border x:Name="PastilleV100" CornerRadius="10" Padding="8,0"
+                            Background="#F4F6F7" BorderBrush="#D5DBDB" BorderThickness="1" Visibility="Collapsed">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Ellipse x:Name="PastilleV100Etat" Width="8" Height="8" Fill="#95A5A6" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="PastilleV100Texte" Text="V100" FontSize="11" Foreground="#2C3E50"
+                                       Margin="5,0,0,0" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="PastilleV100Temp" Text="" FontSize="11" FontWeight="SemiBold"
+                                       Margin="6,0,0,0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <!-- ComboBox sélection modèle -->
                     <ComboBox x:Name="LLMModelCombo"
                               Width="220"
@@ -400,7 +427,8 @@
                                    VerticalAlignment="Center"/>
                     </Button>
                 </StackPanel>
-                
+                </StackPanel>
+
                 <!-- Bouton Analyse des prompts -->
                 <Button x:Name="AnalysePromptsBtn"
                         Grid.Column="4"

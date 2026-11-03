@@ -1,6 +1,6 @@
 # PLAN — Moteur LLM local : modèles sur SSD, deux cartes, voyant fidèle, switch optimisé
 
-> **Statut :** plan validé dans son principe le 14 septembre 2026. Étapes 1 à 4, 6 et 7 faites et validées (7 le 15/09 : bascules de 4,6 à 5,5 s) ; restent l'étape 5 (mesure RAM) et l'étape 8 (retrait d'Ollama). Point ouvert : le garde-fou de la pré-lecture écarte Qwen en pleine journée.
+> **Statut :** plan validé dans son principe le 14 septembre 2026. Étapes 1 à 4, 6 et 7 faites et validées (7 le 15/09 : bascules de 4,6 à 5,5 s) ; restent l'étape 5 (mesure RAM) et l'étape 8 (retrait d'Ollama). Point ouvert : le garde-fou de la pré-lecture écarte Qwen en pleine journée. **Nouveau, le 24/10/2026 : une Tesla V100 16 Go arrive le 7-8/11 pour garder Qwen en permanence sur une troisième carte (§7, en tête). Elle rendra la bascule Qwen ↔ Gemma inutile.**
 > **Date d'ouverture :** 14 septembre 2026
 > **Méthode :** une étape à la fois, validée en réel avant de passer à la suivante.
 > **Déclencheurs :** RAM saturée à 100 % pendant une génération (12/09), voyant vert qui ne correspond pas à l'état du modèle, switch Qwen ↔ Gemma lent, modèles présents en trois copies.
@@ -351,6 +351,85 @@ Puis suppression des anciens emplacements sur C:.
 
 ## 7. Matériel — aucun achat sur AM4, machine AM5 à étudier d'ici ~6 mois
 
+### Décision du 24/10/2026 — une Tesla V100 pour Qwen, en troisième carte *(remplace « aucun achat » pour la carte graphique)*
+
+Le médecin a acheté le matériel. **La décision est prise, on ne la rediscute pas.** Livraison prévue le **7-8/11/2026**.
+
+**Le matériel :**
+- **Tesla V100 16 Go en module SXM2**, avec une **carte adaptatrice SXM2 vers PCIe** et un **watercooling** dédié. La carte n'a pas de ventilateur ni de sortie écran.
+- **Une alimentation 1200 W Gold**, qui remplace la 650 W bronze. Elle couvre les trois cartes avec de la marge et passera dans la future machine AM5.
+- **Une rallonge pour un emplacement x1**, destinée à la 3050.
+
+**Le schéma cible : un modèle par carte, plus aucune bascule.**
+
+| Carte | Rôle | Gain |
+|---|---|---|
+| RTX 3050 6 Go | affichage + Whisper | inchangé |
+| RTX 5060 Ti 16 Go | **Gemma 4 QAT + MTP et la voix Kyutai**, en permanence | la voix d'Élise n'a plus à être arrêtée quand Qwen travaille |
+| **Tesla V100 16 Go** | **Qwen3.8-27B**, en permanence | plus de bascule Qwen ↔ Gemma (4,6 à 5,5 s), et une génération plus rapide |
+
+#### La vitesse attendue, à réglages égaux
+
+**Piège de comparaison, relevé le 24/10.** Nos 42-54 t/s sur Qwen sont mesurés **avec MTP** (3 tokens de brouillon, 84 % d'acceptation) et `-fa on`. Sans MTP, Qwen tourne ici autour de **20-25 t/s**. Les bancs publiés pour la V100 sont faits **sans MTP** (`llama-bench`).
+
+| Qwen 27B | Sans MTP | Avec MTP |
+|---|---|---|
+| 5060 Ti (mesuré ici) | ~20-25 t/s | 42-54 t/s |
+| V100 (bancs publiés) | ~29-32 t/s | **~50-60 t/s attendus** |
+
+La V100 devrait donc être **environ 30 % plus rapide que la 5060 Ti pour Qwen**. Sa mémoire est deux fois plus rapide (900 contre 448 Go/s), et c'est elle qui limite la génération. Les bancs publiés :
+- Country Boy Computers, deux V100 sous Ubuntu : Qwen 3.8 27B à 29,3 t/s en génération et 566 t/s en lecture de prompt ;
+- Tymscar, une V100 et une RTX 4080 : 32 t/s sans MTP.
+
+MTP et flash attention fonctionnent sur la V100. **À confirmer par nos propres mesures.**
+
+#### Les pièges à éviter
+
+1. **Le pilote.** Sous Windows, un seul pilote NVIDIA sert toutes les cartes. Le 591.86 installé (branche R590) **ne gère plus la V100** : **R580 est la dernière branche qui gère Volta**. Il faut donc :
+   - installer un **pilote de la branche 580 pour tout le poste**, en **GeForce et Data Center de même version** ;
+   - faire un nettoyage DDU avant ;
+   - laisser la V100 en mode **TCC** (calcul), qui est le bon mode pour llama.cpp : elle n'a pas de moteur d'affichage, donc pas de WDDM.
+   Aucune source ne documente exactement « GeForce Blackwell + V100 sous Windows » : **c'est le point le plus incertain, à tester avant le démontage**. Le kit v100-llm-kit recommande le Data Center 573.96 (CUDA 12.8) pour une V100 seule.
+2. **CUDA.** CUDA 13 ne compile plus pour la V100 (sm_70). On prendra un **llama.cpp séparé pour la V100**, à côté du build CUDA 13.1 actuel, qui reste pour les deux autres cartes. Les **versions officielles de llama.cpp pour Windows en CUDA 12.4 contiennent déjà le code V100** : pas besoin de compiler. Le correctif `noexcept` de `math_functions.h` vu dans le guide Country Boy concerne **Linux** (conflit avec la glibc récente), pas Windows.
+3. **Le BIOS.** Activer **Above 4G Decoding**, **sans toucher au CSM** : C: est en MBR, Windows ne démarrerait plus (corrigé le 01/11/2026, la V100 est détectée ainsi).
+4. **La carte adaptatrice SXM2.** Vérifier qu'elle prend du **12 V** de l'alimentation (prises PCIe ou EPS), car certaines attendent du 48 V. Brancher **un câble PCIe par prise**, sans câble en chaîne.
+5. **La 3050 sur la rallonge x1.** Elle n'a pas de prise d'alimentation et tire ses 70 W par l'emplacement. La rallonge doit donc être **alimentée par une prise PCIe 6 broches ou Molex, jamais SATA** (environ 54 W maximum, risque de surchauffe du connecteur).
+6. **Le comportement observé ailleurs.**
+   - La V100 disparaît parfois après un **redémarrage à chaud** : faire un arrêt complet.
+   - Elle consomme environ 40 W au repos et environ 150 W en charge réelle.
+   - Le ventilateur des cartes adaptatrices est très bruyant (82 dB), d'où le watercooling. La pompe va sur une prise ventilateur réglée à pleine vitesse.
+   - Kyutai (torch cu128) ne tournera pas sur la V100 : la voix reste sur la 5060 Ti.
+
+#### L'emplacement des cartes et la vitesse
+
+Aujourd'hui, la **5060 Ti est dans le premier emplacement x16**, relié au processeur (lien x8). La **3050 est dans le second**, qui passe par le chipset en **PCIe 2.0 x4**. Si la V100 prend le premier emplacement, la 5060 Ti descend dans le second, avec environ 4 fois moins de débit. L'impact estimé :
+- **la génération** : 0 à 5 % de perte, car seul un petit paquet remonte par token (environ 1 Mo de logits pour Gemma) ;
+- **avec MTP** : jusqu'à 5-10 %, à cause de plus d'allers-retours par vérification ;
+- **la lecture du prompt** : aucun effet, tout se fait dans la carte ;
+- **le chargement depuis le disque** : aucun effet, le SSD SATA (environ 0,5 Go/s) limite déjà tout. Depuis le cache de Windows, compter 1 à 2 s de plus ;
+- **le changement de branche du pilote** (591 → 580) : négligeable, la vitesse dépend du code compilé de llama.cpp.
+
+**Conseil : laisser la 5060 Ti dans le premier emplacement et mettre la V100 dans le second**, car la vitesse d'Élise compte plus que celle de Qwen, qui ne se charge qu'une fois par jour. Si le watercooling ou la place imposent la V100 en haut, la perte reste de quelques pourcents.
+
+#### Les étapes
+
+0. **Avant le démontage, mesure de référence**, Med fermé : Gemma et Qwen, avec et sans MTP, sur la configuration actuelle (`llama-bench` et appels réels). On refera exactement la même mesure après le montage.
+1. **Avant le démontage :**
+   - le médecin vérifie le BIOS et les prises de la carte adaptatrice ;
+   - passage au pilote R580, GeForce et Data Center de même version, après DDU ;
+   - vérification que Med, Whisper, Gemma et la voix fonctionnent toujours.
+2. **Montage :** l'alimentation 1200 W, la V100 avec son watercooling, la 3050 sur sa rallonge x1. Au premier démarrage, `nvidia-smi` doit montrer trois cartes, et on teste la V100 en charge en surveillant sa température.
+3. **llama.cpp pour la V100 :** version officielle CUDA 12.4 dans un dossier séparé. Mesure de Qwen sur la V100, avec et sans MTP, puis comparaison avec l'étape 0.
+4. **Med à deux serveurs :** Gemma sur la 5060 Ti et Qwen sur la V100, chargés en même temps. Il faut un **exécutable, un UUID de carte et un port par profil**, au lieu d'un seul `LlamaCppExePath` et `LlamaCppGpuUuid`. C'est le plus gros du travail logiciel. La règle de la voix (`AvantChargement`, qui arrête Kyutai avant un modèle non-Gemma) devient inutile pour Qwen.
+
+**Sources consultées le 24/10/2026 :**
+- le guide *Country Boy Computers*, transmis par le médecin ;
+- [v100-llm-kit](https://github.com/andrewleech/v100-llm-kit/blob/main/docs/01-hardware.md), une V100 SXM2 sous Windows en TCC ;
+- [Tymscar](https://blog.tymscar.com/posts/v100localllm/), une V100 et une RTX 4080 ;
+- [l4rz](https://github.com/l4rz/running-nvidia-sxm-gpus-in-consumer-pcs), les cartes SXM dans un PC grand public, alimentation 48 V ;
+- [Angry Sysadmins](https://angrysysadmins.tech/2026/03/grassyloki/cheapish-ai-homelab-on-a-budget-v100s-custom-boards-and-nvlink/), pour le BIOS et la consommation au repos ;
+- [Phoronix](https://www.phoronix.com/news/NVIDIA-580-Linux-Driver-Last-HW), R580 dernière branche pour Volta.
+
 ### Décision du 14/09/2026 (fin de journée) — elle remplace l'option B550 ci-dessous
 
 **Plus aucune dépense sur ce poste.** La plateforme AM4 est en fin de vie : le Ryzen 7 5700X est déjà de la dernière génération qu'elle accepte, et une carte mère B550 ou de la RAM DDR4 ne se réutiliseraient pas sur AM5 (DDR5). Le seul achat qui se serait reporté — un NVMe — est inutilisable aujourd'hui, puisqu'il désactiverait le slot de la 3050. **Les deux cartes graphiques (5060 Ti, 3050), elles, passeront dans la future machine.**
@@ -445,3 +524,11 @@ Gain attendu, pour garder les pieds sur terre : lecture de Qwen à froid de ~70 
 | 26/09/2026 | 5 | **Le contexte de Gemma tournait encore à 131072** alors que la mesure du 18/09 avait fixé 32768. Le garde-fou prévu pour ça (« chaîne à quatre champs = d'avant le 18/09, on ne relit pas le contexte ») a été **défait par une sauvegarde ultérieure** : la chaîne est repassée à cinq champs en gardant l'ancien 131072, donc relue comme légitime. Réglage corrigé à la main dans `appsettings.json`. **Leçon : un garde-fou qui repose sur la FORME d'une valeur persistée ne survit pas à la première réécriture.** Pour une valeur par défaut qui change, il faut un numéro de version des réglages. |
 | 26/09/2026 | 7 | **Essai demandé par le médecin : marge de la pré-lecture abaissée de 2 Go à 512 Mo** (donc 1 Go exigé avant de commencer au lieu de 4). Le journal indique désormais la RAM disponible avant → après chaque lecture. Ce qu'on cherche : est-ce que le cache tient ? Constat d'avant l'essai — les pré-lectures de Qwen aboutissent (12 916 Mo) mais **toujours à 380-470 Mo/s, jamais « déjà en cache »** : il est évincé entre deux passages. 139 lignes « ignoré » ou « interrompu » sur 781. Hypothèse : 32 Go ne suffisent pas pour 29 Go de modèles + 11 Go de travail. |
 | 26/09/2026 | — | **RAM : achat recommandé.** AB350 Pro4, 4 emplacements, **maximum 64 Go** ; installé 2 × 16 Go à 2667 MT/s, deux emplacements libres. Cible 4 × 16 Go, de préférence un kit de quatre barrettes identiques (mélanger deux kits sur B350 = plantages aléatoires). Gain attendu : bascule vers Qwen de ~38 s à ~5 s. Aucun gain de débit à espérer (on restera à 2667), c'est de la place de cache qu'on achète. |
+| 24/10/2026 | — | **Tesla V100 16 Go SXM2 achetée** (carte adaptatrice, watercooling, alimentation 1200 W Gold), livraison le 7-8/11. Elle portera Qwen en permanence et laissera la 5060 Ti à Gemma et à la voix. Pièges, vitesses à réglages égaux (nos 42-54 t/s sont **avec** MTP) et étapes dans la §7, en tête. |
+| 31/10/2026 | — | **Matériel reçu en avance.** Alimentation 1200 W en place, poste démarré, les deux cartes vues par `nvidia-smi`. V100 assemblée avec son watercooling, **pas encore montée**. Pilote encore en 591.86 : mesure de référence (étape 0), BIOS et passage en R580 restent à faire avant de la monter. |
+| 01/11/2026 | — | **V100 montée et détectée** : `PCI\VEN_10DE&DEV_1DB1&SUBSYS_121210DE`, code 28 (pas de pilote), dans le deuxième emplacement, 5060 Ti dans le premier. Above 4G actif, CSM inchangé. La 3050 n'est pas détectée (écran sur la 5060 Ti, Whisper sans carte). Pilote encore 591.86, mesure de référence pas faite. Dernier Data Center R580 Windows repéré : 582.99 (21/10/2026) ; les notes listent Windows 10 22H2 et la V100, sans confirmer cette combinaison. |
+| 01/11/2026 | 0 (§7) | **Mesure de référence, 5060 Ti seule, pilote 591.86, écran sur cette carte** (`llama-server`, contexte 32768, `-ngl 99 -fa on`, invite de 2 445 tokens, 400 tokens générés, temp. 0,2, seed 42, 3 essais). Gemma : 95 t/s avec MTP (n-max 4), 51 sans, lecture ~1 900-2 000 t/s. Qwen IQ4_XS : **40 t/s avec MTP** (n-max 3, 47 % d'acceptation), **28 sans**, lecture ~800-900 t/s, 71 °C au plus. VRAM : Qwen MTP 16,0 Go sur 16,3, à la limite. Chiffres à ne comparer qu'avec le même protocole. |
+| 01/11/2026 | 1-3 (§7) | **Pilotes OK : GeForce et Data Center 581.80 cohabitent** (5060 Ti en WDDM, V100 en TCC, `GPU-027a905f-9c29-771c-467a-fd71def2dae5`), installés à la main par le Gestionnaire de périphériques, sans le programme d'installation Data Center. llama.cpp officiel b12032 CUDA 12.4 dans `N:\llama-cuda124-v100`, V100 vue. **Premier essai de Qwen décevant : 17 t/s sans MTP (28 sur la 5060 Ti), lecture ~350-490 t/s. Cause mesurée : la mémoire HBM monte à 85 °C en moins d'une minute alors que le processeur graphique reste à 60-70 °C ; la fréquence tombe de 1 380 à ~640 MHz.** À revoir : contact et pâte du bloc d'eau sur la HBM, ventilateur et pompe. Avec MTP : plantage `CUDA out of memory` (16 238 Mo sur 16 242), contexte à réduire. Lien en PCIe 3.0 **x4**, sans doute la limite du deuxième emplacement d'après le médecin. Mesures à refaire ensuite. |
+| 01/11/2026 | 3 (§7) | **Chauffe réglée par le médecin** : montage démonté et revérifié, ventilateur du radiateur passé de la carte adaptatrice (vitesse fixe) à la carte mère (CHA_FAN3). Pendant les mesures : 49-58 °C, 1 530 MHz, aucun ralentissement thermique (avant : HBM à 85 °C, ~640 MHz). **Qwen IQ4_XS sur V100, même protocole : 35,4 t/s sans MTP** (28 sur 5060 Ti, +27 %), lecture ~745 t/s ; **51,5 t/s avec MTP** (40 sur 5060 Ti, +29 %), n-max 3, lecture ~700 t/s, 15,9 Go. **Avec MTP, le contexte 32768 plante encore (`CUDA out of memory`) ; 24576 passe, et c'est la seule valeur essayée en dessous.** Reste à faire : test de charge longue, contexte retenu, retour de la 3050 sur rallonge x1, vérification de Med avec le pilote 581.80, puis étape 4 (Med à deux serveurs). Lien PCIe 3.0 x4 gardé : les vitesses mesurées conviennent, et la 5060 Ti reste dans le premier emplacement pour Élise. |
+| 01/11/2026 | 3 (§7) | **Trois cartes en place** (3050 sur rallonge x1, écran dessus, toutes en 581.80). Gemma sur 5060 Ti : 96 t/s, inchangé. Whisper par `WhisperBench` (code de Med, audio de synthèse) : modèle français bien sur la 3050, 16 s transcrites en 3 s, texte exact. **Charge longue V100, 15 min, Qwen MTP contexte 24576 : 57 °C au plus, 1 530 MHz, aucun ralentissement, ~250-265 W, 43-47 t/s** (autre invite et temp. 0,7, à ne pas comparer aux 51,5). Med ouvert à 18:00 : Gemma chargé sur la 5060 Ti et mémoire occupée sur la 3050, cartes attendues. Non testés : micro du poste, voix Kyutai, usage réel dans Med. Reste l'étape 4 (Med à deux serveurs). |
+| 02/11/2026 | — | **Écran noir le matin, réglé le soir.** Above 4G avait sauté (horloge en arrière, pile CR2032 suspectée) : avec la V100, plus d'image. Piège : **l'écran du BIOS sort sur la 5060 Ti**, pas sur la 3050 ; pour régler le BIOS, brancher l'écran sur la 5060 Ti. Le soir, Above 4G réactivé (une plage de la V100 au-dessus de 4 Go), trois cartes OK : V100 01:00.0 x4 TCC, 3050 07:00.0 x1 (écran), 5060 Ti 0A:00.0 x8 ; llama.cpp V100 la voit. Micro, Élise et voix Kyutai essayés par le médecin : comme avant. Reste : changer la pile, puis Med à deux serveurs (sur feu vert). |

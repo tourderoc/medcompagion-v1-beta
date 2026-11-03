@@ -183,6 +183,33 @@ namespace MedCompanion
         /// </summary>
         public string LlamaCppGpuUuid { get; set; } = "";
 
+        /// <summary>
+        /// La Tesla V100 (montée le 01/11/2026), désignée par son UUID : pastille du bandeau, et carte
+        /// de Qwen 27B quand <see cref="LlamaCppDeuxServeurs"/> est vrai (PLAN_MED_DEUX_SERVEURS.md).
+        /// Vide = pas de pastille V100, et Qwen reste sur la carte principale.
+        /// </summary>
+        public string LlamaCppV100GpuUuid { get; set; } = "";
+
+        /// <summary>
+        /// Deux serveurs en permanence : Gemma (et la vision) sur la carte principale, Qwen 27B sur
+        /// la V100. Faux = ancien fonctionnement, un seul serveur qui bascule d'un modèle à l'autre :
+        /// c'est le BOUTON DE SECOURS si la V100 pose problème.
+        /// </summary>
+        public bool LlamaCppDeuxServeurs { get; set; } = false;
+
+        /// <summary>
+        /// Moteur de la V100 : une version CUDA 12.x qui sait encore parler à Volta (sm_70) — le
+        /// moteur CUDA 13 de la carte principale ne la gère plus.
+        /// </summary>
+        public string LlamaCppV100ExePath { get; set; } = @"N:\llama-cuda124-v100\llama-server.exe";
+
+        /// <summary>Port du serveur de la V100 ; la carte principale garde 8899.</summary>
+        public int LlamaCppV100Port { get; set; } = 8898;
+
+        /// <summary>Plafond du contexte sur la V100 : Qwen avec MTP en 32 768 y manque de mémoire,
+        /// 24 576 tient (mesuré le 01/11/2026).</summary>
+        public int LlamaCppV100Contexte { get; set; } = 24576;
+
         // Configuration Handy (transcription vocale)
         public string HandyHotkey { get; set; } = "Ctrl+Space";
         public bool HandyEnabled { get; set; } = true;

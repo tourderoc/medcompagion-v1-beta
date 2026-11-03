@@ -73,13 +73,20 @@ namespace MedCompanion.Views.Pilotage
             // Un message ponctuel encore affiché a priorité sur l'alerte de débordement.
             bool noticeActive = DateTime.Now < _noticeUntil;
 
+            RemplirServeurs();
+
             var running = LlamaCppServerManager.IsRunning;
             var loaded  = LlamaCppServerManager.RunningProfile;
 
+            // Le bandeau du haut parle du serveur du modèle SÉLECTIONNÉ ; les lignes par carte,
+            // dessous, montrent chaque serveur.
+            var carte = LlamaCppServerManager.DeuxServeurs
+                ? $" ({LlamaCppServerManager.ServeurPour(LlamaCppServerManager.CurrentProfile).Nom})"
+                : "";
             StateDot.Fill  = new SolidColorBrush(running
                 ? Color.FromRgb(0x2E, 0xCC, 0x71)
                 : Color.FromRgb(0x88, 0x88, 0x88));
-            StateText.Text = running ? "Serveur actif" : "Serveur arrêté";
+            StateText.Text = (running ? "Serveur actif" : "Serveur arrêté") + carte;
 
             // Distinguer le modèle CHARGÉ du modèle SÉLECTIONNÉ : entre les deux, il y a un
             // redémarrage qui n'a pas encore eu lieu (il se produit au prochain appel).
@@ -411,6 +418,19 @@ namespace MedCompanion.Views.Pilotage
             };
         }
 
+        /// <summary>Où tourne ce modèle, et le plafond de contexte qui s'y applique quel que soit le
+        /// réglage ci-dessous (PLAN_MED_DEUX_SERVEURS.md).</summary>
+        private static string CarteDuProfil(LlamaCppModelProfile profile)
+        {
+            var serveur = LlamaCppServerManager.ServeurPour(profile);
+            var texte   = $"sur la {serveur.Nom}";
+            if (serveur.ContexteMax < int.MaxValue)
+                texte += $" (contexte plafonné à {serveur.ContexteMax:N0})";
+            if (LlamaCppServerManager.DeuxServeurs && profile == LlamaCppProfiles.Qwen3Vl)
+                texte += $" (lecture d'image : contexte plafonné à {LlamaCppServerManager.ContexteVisionAvecVoix:N0}, pour garder la voix)";
+            return texte;
+        }
+
         private Border BuildCard(LlamaCppModelProfile profile)
         {
             var stack = new StackPanel();
@@ -429,6 +449,13 @@ namespace MedCompanion.Views.Pilotage
             {
                 Text = profile.SupportsReasoning ? "  ·  raisonnement" : "  ·  volume et long contexte",
                 Foreground = new SolidColorBrush(Color.FromRgb(0x88, 0x88, 0x88)),
+                FontSize = 11,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            header.Children.Add(new TextBlock
+            {
+                Text = "  ·  " + CarteDuProfil(profile),
+                Foreground = new SolidColorBrush(Color.FromRgb(0x5D, 0xAD, 0xE2)),
                 FontSize = 11,
                 VerticalAlignment = VerticalAlignment.Center
             });
@@ -622,7 +649,7 @@ namespace MedCompanion.Views.Pilotage
             try
             {
                 if (LlamaCppServerManager.IsRunning)
-                    LlamaCppServerManager.Stop();
+                    LlamaCppServerManager.ArreterServeurTexte();
                 var (ok, msg) = await LlamaCppServerManager.EnsureRunningAsync();
                 if (!ok)
                     ShowNotice(msg);

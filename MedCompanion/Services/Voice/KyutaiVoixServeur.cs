@@ -20,6 +20,8 @@ namespace MedCompanion.Services.Voice
     ///   • il est arrêté AVANT tout chargement d'un autre modèle (point d'accroche
     ///     LlamaCppServerManager.AvantChargement), sans quoi on reviendrait aux deux modèles en
     ///     mémoire et à la machine figée déjà vécus.
+    /// Depuis le 03/11/2026 (mode deux serveurs) : Qwen 27B est sur la V100, et la vision, plafonnée
+    /// à 10 240 de contexte, tient à côté de la voix — voir <see cref="PeutCohabiter"/>.
     /// Ça tombe bien : Med ne parle que sur son poste, où l'étape « Secrétaire » impose Gemma, et
     /// se tait en consultation.
     /// </summary>
@@ -36,7 +38,7 @@ namespace MedCompanion.Services.Voice
         {
             LlamaCppServerManager.AvantChargement = async profil =>
             {
-                if (!EstGemma(profil)) await ArreterAsync();
+                if (!PeutCohabiter(profil)) await ArreterAsync();
             };
 
             // Un serveur resté d'une session précédente (Med fermé brutalement) garde ~4 Go :
@@ -48,6 +50,15 @@ namespace MedCompanion.Services.Voice
             => p != null && p.Id.StartsWith("gemma", StringComparison.OrdinalIgnoreCase);
 
         /// <summary>
+        /// La voix tient à côté de ce modèle sur la 5060 Ti : Gemma toujours ; le modèle de vision
+        /// (Qwen3-VL) en mode deux serveurs, où son contexte est plafonné à
+        /// <see cref="LlamaCppServerManager.ContexteVisionAvecVoix"/> — mesuré le 03/11/2026, voix +
+        /// vision en train de lire et de parler à la fois : 15,25 Go sur 16,3.
+        /// </summary>
+        public static bool PeutCohabiter(LlamaCppModelProfile? p)
+            => EstGemma(p) || (LlamaCppServerManager.DeuxServeurs && p == LlamaCppProfiles.Qwen3Vl);
+
+        /// <summary>
         /// Le serveur répond, en le démarrant s'il le faut. Faux si la place n'y est pas (moteur sur
         /// un autre modèle que Gemma), si le dossier manque, ou s'il ne démarre pas : l'appelant
         /// retombe alors sur Piper.
@@ -56,8 +67,10 @@ namespace MedCompanion.Services.Voice
         {
             if (await RepondAsync(ct)) return true;
 
-            // Le modèle chargé (ou qui va l'être) n'est pas Gemma : pas de place pour la voix.
-            if (!EstGemma(LlamaCppServerManager.RunningProfile ?? LlamaCppServerManager.CurrentProfile))
+            // Le modèle chargé (ou qui va l'être) sur la carte de la voix ne lui laisse pas de place.
+            // Avec deux serveurs, Qwen 27B est sur la V100 et la vision est plafonnée : seul un
+            // modèle inattendu la chasse encore.
+            if (!PeutCohabiter(LlamaCppServerManager.ProfilCartePrincipale))
                 return false;
 
             await Verrou.WaitAsync(ct);

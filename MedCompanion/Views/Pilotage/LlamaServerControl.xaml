@@ -191,6 +191,11 @@
                         </StackPanel>
                     </StackPanel>
 
+                    <!-- Une ligne par serveur (carte) : état, modèle, température, mémoire, et ses
+                         propres boutons. Construites par LlamaServerControl.RemplirServeurs. -->
+                    <TextBlock x:Name="ModeServeursText" Style="{StaticResource Lbl}" Margin="19,14,0,4"/>
+                    <StackPanel x:Name="ServeursPanel" Margin="19,0,0,0"/>
+
                     <!-- Avertissement de débordement, non bloquant -->
                     <Border x:Name="OverflowWarning" Background="#4A2C1A" BorderBrush="#E67E22"
                             BorderThickness="1" CornerRadius="5" Padding="10,7" Margin="19,12,0,0"

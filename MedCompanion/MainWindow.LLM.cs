@@ -21,6 +21,7 @@ public partial class MainWindow : Window
             // Le voyant suit l'état publié par le moteur lui-même (voir AfficherEtatMoteur).
             LlamaCppServerManager.EtatChange += OnEtatMoteurChange;
             AfficherEtatMoteur();
+            DemarrerSurveillanceCartes();
 
             // Garde l'autre modèle prêt dans le cache Windows (étape 7 du plan moteur).
             LlamaCppPrelecture.Demarrer();
@@ -102,6 +103,12 @@ public partial class MainWindow : Window
             StatusTextBlock.Foreground = new SolidColorBrush(ok ? Colors.Green : Colors.Red);
             AfficherEtatMoteur();
         });
+
+        // Deux serveurs : l'autre carte se charge APRÈS le modèle d'ouverture, jamais en même temps
+        // (même disque, même RAM). Son état se lit sur sa pastille ; un échec ne bloque rien, le
+        // modèle se chargera à sa première demande.
+        if (fournisseur == "LlamaCpp" && LlamaCppServerManager.DeuxServeurs)
+            _ = LlamaCppServerManager.PrechargerAutreServeurAsync();
     }
 
     // ── Voyant ───────────────────────────────────────────────────────────────
@@ -186,6 +193,7 @@ public partial class MainWindow : Window
         LLMStatusIndicator.Background = new SolidColorBrush(couleur);
         LLMStatusIndicator.ToolTip    = infobulle;
         LLMStatusIcon.Text            = vision ? "👁" : "🤖";
+        AfficherPastillesCartes();
 
         if (pulse != _voyantPulse)
         {

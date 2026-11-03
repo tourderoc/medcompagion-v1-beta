@@ -100,7 +100,7 @@ namespace MedCompanion.ViewModels.Restitutions
                 // Sans cet arrêt, le réglage du cache ne prendrait effet qu'au prochain
                 // redémarrage fortuit — et la comparaison porterait sur le mauvais serveur.
                 var tournait = LlamaCppServerManager.IsRunning;
-                if (tournait) LlamaCppServerManager.Stop();
+                if (tournait) LlamaCppServerManager.ArreterServeurTexte();
 
                 MoteurGenerationNote = tournait
                     ? "Serveur arrêté — il se relance à la prochaine génération (quelques secondes)."

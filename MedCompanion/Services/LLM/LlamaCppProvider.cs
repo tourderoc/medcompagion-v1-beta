@@ -141,10 +141,12 @@ namespace MedCompanion.Services.LLM
             string? jsonSchema,
             bool sansReflexion = false)
         {
-            var (ready, readyMsg) = await LlamaCppServerManager.EnsureRunningAsync();
+            // Le serveur est choisi UNE fois pour toute la demande : Gemma, ou Qwen en repli
+            // (LlamaCppServerManager.PreparerTexteAsync), qui répond alors sans réflexion.
+            var (ready, readyMsg, route) = await LlamaCppServerManager.PreparerTexteAsync();
             if (!ready) return (false, "", readyMsg);
 
-            using var requete = LlamaCppServerManager.SuivreRequete();
+            using var requete = route.Serveur.SuivreRequete();
 
             try
             {
@@ -154,13 +156,13 @@ namespace MedCompanion.Services.LLM
                 foreach (var (role, content) in messages)
                     messagesList.Add(new { role, content });
 
-                var bodyDict = BuildRequestBody(messagesList, maxTokens, stream: false, schemaName, jsonSchema, sansReflexion);
+                var bodyDict = BuildRequestBody(messagesList, maxTokens, stream: false, schemaName, jsonSchema, sansReflexion || route.Repli);
 
                 var json = JsonSerializer.Serialize(bodyDict);
                 var httpContent = new StringContent(json, Encoding.UTF8, "application/json");
 
                 var sw = System.Diagnostics.Stopwatch.StartNew();
-                var response = await _httpClient.PostAsync($"{LlamaCppServerManager.BaseUrl}/v1/chat/completions", httpContent, cancellationToken).ConfigureAwait(false);
+                var response = await _httpClient.PostAsync($"{route.Serveur.BaseUrl}/v1/chat/completions", httpContent, cancellationToken).ConfigureAwait(false);
                 var responseBody = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
                 sw.Stop();
 
@@ -269,10 +271,10 @@ namespace MedCompanion.Services.LLM
             int maxTokens = 1500,
             System.Threading.CancellationToken cancellationToken = default)
         {
-            var (ready, readyMsg) = await LlamaCppServerManager.EnsureRunningAsync();
+            var (ready, readyMsg, route) = await LlamaCppServerManager.PreparerTexteAsync();
             if (!ready) return (false, "", readyMsg);
 
-            using var requete = LlamaCppServerManager.SuivreRequete();
+            using var requete = route.Serveur.SuivreRequete();
 
             try
             {
@@ -282,12 +284,12 @@ namespace MedCompanion.Services.LLM
                 foreach (var (role, content) in messages)
                     messagesList.Add(new { role, content });
 
-                var bodyDict = BuildRequestBody(messagesList, maxTokens, stream: true);
+                var bodyDict = BuildRequestBody(messagesList, maxTokens, stream: true, sansReflexion: route.Repli);
 
                 var json = JsonSerializer.Serialize(bodyDict);
                 var httpContent = new StringContent(json, Encoding.UTF8, "application/json");
 
-                var request = new HttpRequestMessage(HttpMethod.Post, $"{LlamaCppServerManager.BaseUrl}/v1/chat/completions") { Content = httpContent };
+                var request = new HttpRequestMessage(HttpMethod.Post, $"{route.Serveur.BaseUrl}/v1/chat/completions") { Content = httpContent };
                 var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
 
                 if (!response.IsSuccessStatusCode)
@@ -365,7 +367,7 @@ namespace MedCompanion.Services.LLM
             var (ready, readyMsg) = await LlamaCppServerManager.EnsureRunningAsync(forVision: true);
             if (!ready) return (false, "", readyMsg);
 
-            using var requete = LlamaCppServerManager.SuivreRequete();
+            using var requete = LlamaCppServerManager.SuivreRequete(vision: true);
 
             try
             {
@@ -386,7 +388,8 @@ namespace MedCompanion.Services.LLM
                 var json = JsonSerializer.Serialize(bodyDict);
                 var httpContent = new StringContent(json, Encoding.UTF8, "application/json");
 
-                var response = await _httpClient.PostAsync($"{LlamaCppServerManager.BaseUrl}/v1/chat/completions", httpContent, cancellationToken).ConfigureAwait(false);
+                // La vision est toujours sur la carte principale, même quand le texte va à la V100.
+                var response = await _httpClient.PostAsync($"{LlamaCppServerManager.VisionBaseUrl}/v1/chat/completions", httpContent, cancellationToken).ConfigureAwait(false);
                 var responseBody = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
 
                 if (!response.IsSuccessStatusCode)

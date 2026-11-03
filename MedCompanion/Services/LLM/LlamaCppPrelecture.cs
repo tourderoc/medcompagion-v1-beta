@@ -68,6 +68,10 @@ namespace MedCompanion.Services.LLM
             try { if (!AppSettings.Load().LlamaCppPrelectureActive) { Journal("pré-lecture désactivée (réglage LlamaCppPrelectureActive)"); return; } }
             catch { /* réglages illisibles : active par défaut */ }
 
+            // Deux serveurs : chaque modèle reste chargé sur sa carte, il n'y a plus de bascule à
+            // préparer — relire 13 Go en tâche de fond ne ferait qu'occuper le disque et la RAM.
+            if (LlamaCppServerManager.DeuxServeurs) { Journal("pré-lecture inutile : deux serveurs (PLAN_MED_DEUX_SERVEURS.md)"); return; }
+
             LlamaCppServerManager.EtatChange += OnEtatChange;
             _minuteur = new Timer(_ => Lancer(rafraichissement: true), null, Intervalle, Intervalle);
         }
