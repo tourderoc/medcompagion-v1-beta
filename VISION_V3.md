@@ -987,13 +987,60 @@ MedCompanion/
 
 ---
 
+## Projets Annexes (ajoutés le 15/11/2026)
+
+Deux projets personnels, hors du soin, rangés ici pour garder une vue d'ensemble. Ils **ne partagent
+aucune donnée** avec Parent'aile ni avec MedCompanion.
+
+### Mon Prof Amza V2 — Aide scolaire à la maison
+
+- **But** : un professeur virtuel, « Madame Plume », pour Amza (5ème) : organiser les devoirs de la
+  semaine et remettre à niveau en français.
+- **Qui l'utilise** : le parent sur le PC, Amza sur la tablette (branchée en USB).
+- **Technique** : React 19, TypeScript, Vite ; Gemini pour retranscrire les réponses orales.
+- **Dossier** : `C:\Users\nair\Bureau\Mon Prof Amza V2` — repo : https://github.com/tourderoc/mon-prof-amza-v2
+
+| Partie | État |
+|---|---|
+| Tableau blanc animé (démo de leçon) | Fait |
+| Organisation de la semaine : devoirs et emploi du temps d'EcoleDirecte, activités, feuille A4 à imprimer | Fait |
+| Bilan initial de français : documents, analyse, 3 séances avec Amza, bilan sur une page | Fait et validé le 15/11/2026 |
+| Mise à niveau : 2 séances par semaine (mardi et jeudi), une étude de texte par séance | Décidé ; 1re séance proposée, déroulé à concevoir puis à coder |
+
+Le détail est dans le dossier du projet : `PLAN_MISE_A_NIVEAU.md` (état et suite),
+`PLAN_BILAN_INITIAL.md`, `CONCEPTION.md`. Les documents et résultats d'Amza restent sur le PC de la
+maison (dossier `donnees/`, jamais dans git).
+
+### Mini PC « boîtier » — Cerveau d'un futur mini robot
+
+- **But** : un mini PC sans écran (Linux Mint, Atom, 4 Go) qui sert d'intermédiaire entre un futur
+  mini robot ESP et un modèle de langage (Gemini, offre gratuite).
+- **Technique** : un service Python avec une page web (état de la machine, discussion, réglages),
+  accessible sur le réseau de la maison et à distance par Tailscale.
+- **Dossier** : `C:\Users\nair\Bureau\mini pc` — repo : https://github.com/tourderoc/mini-pc
+
+| Partie | État |
+|---|---|
+| Système allégé, sans bureau graphique, accès SSH | Fait (11/11/2026) |
+| Page web : état, discussion avec Gemini, clé API, mot de passe | Fait |
+| Accès à distance (Tailscale), pare-feu | Fait |
+| Adresse IP fixe, redémarrage automatique après coupure de courant (BIOS) | À faire |
+| Point d'entrée pour le robot ESP | À faire |
+| Tailscale sur le PC du bureau | À faire |
+
+Le détail est dans le `README.md` du projet.
+
+---
+
 ## Documents Liés
 
 - [VISION_V2.md](VISION_V2.md) — Vision MedCompanion V2 (Focus Med, Mémoire, Mode Consultation)
 - [CLAUDE.md](CLAUDE.md) — Documentation technique MedCompanion
 - Parent'aile repo : https://github.com/tourderoc/parentaile.git
+- Mon Prof Amza V2 repo : https://github.com/tourderoc/mon-prof-amza-v2
+- Mini PC « boîtier » repo : https://github.com/tourderoc/mini-pc
 
 ---
 
 **Auteur :** Discussion Claude Code + Utilisateur
-**Dernière mise à jour :** 31/01/2026
+**Dernière mise à jour :** 15/11/2026 (projets annexes) ; vision : 31/01/2026
