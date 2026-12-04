@@ -195,7 +195,7 @@ namespace MedCompanion.Services.Agenda
         /// </summary>
         public List<Changement> FusionnerLectureEcran(
             DateTime jour,
-            List<(TimeSpan heure, string nom, string motif, DateTime? naissance, string telephone, bool barre)> lignes,
+            List<(TimeSpan heure, string nom, string motif, DateTime? naissance, string telephone, bool barre, string civilite)> lignes,
             bool journeeComplete)
         {
             var changements = new List<Changement>();
@@ -226,6 +226,8 @@ namespace MedCompanion.Services.Agenda
                     // tard dans la journée serait pris pour un déplacement, puis annulé.
                     if (l.barre)
                     {
+                        // Annulée ou passée, la ligne porte quand même sa civilité.
+                        if (rdv != null && !string.IsNullOrEmpty(l.civilite)) { rdv.Sexe = l.civilite; rdv.SexeDeduit = false; }
                         if (rdv != null && rdv.Statut != "Annulé")
                         {
                             rdv.Statut = "Annulé";
@@ -320,7 +322,11 @@ namespace MedCompanion.Services.Agenda
 
             foreach (var rdv in duJour)
             {
-                if (rdv.Certitude == "sur" && rdv.Dossier.Length > 0) continue;
+                if (rdv.Certitude == "sur" && rdv.Dossier.Length > 0)
+                {
+                    if (CompleterSexe(rdv, annuaire, changements)) modifie = true;
+                    continue;
+                }
 
                 var r = annuaire.Resoudre(rdv.NomComplet, rdv.DateNaissance);
                 var certitude = r.Verdict switch
@@ -337,6 +343,8 @@ namespace MedCompanion.Services.Agenda
                     rdv.Certitude = certitude;
                     modifie = true;
                 }
+
+                if (CompleterSexe(rdv, annuaire, changements)) modifie = true;
 
                 // Un désaccord de date de naissance se signale : c'est le cas où Med aurait pu
                 // ouvrir le dossier d'un autre enfant.
@@ -361,6 +369,88 @@ namespace MedCompanion.Services.Agenda
                 MettreAJourEtat();
             }
             return changements;
+        }
+
+        /// <summary>
+        /// Inscrit dans patient.json le sexe lu sur la civilité de la liste du jour, mais
+        /// seulement pour un dossier rapproché AVEC certitude, et seulement s'il est vide : une
+        /// valeur déjà là (saisie par le médecin) ne se remplace jamais en silence. Un désaccord
+        /// est signalé, pas tranché.
+        /// </summary>
+        /// <summary>
+        /// Donne un sexe au rendez-vous, par ordre de confiance : la civilité lue (reportée dans
+        /// le dossier), puis le sexe déjà inscrit au dossier, puis le prénom — ce dernier marqué
+        /// « déduit ». Rend vrai si le rendez-vous a changé et doit être réenregistré.
+        /// </summary>
+        private static bool CompleterSexe(RendezVous rdv, AgendaRapprochementService annuaire, List<Changement> changements)
+        {
+            bool change = false;
+            bool dossierSur = rdv.Certitude == "sur" && rdv.Dossier.Length > 0;
+
+            if (dossierSur)
+            {
+                ReporterSexe(rdv, changements);
+                if (rdv.Sexe.Length == 0 || rdv.SexeDeduit)
+                {
+                    var duDossier = annuaire.SexeDuDossier(rdv.Dossier);
+                    if (duDossier is "H" or "F" && (rdv.Sexe != duDossier || rdv.SexeDeduit))
+                    {
+                        rdv.Sexe = duDossier;
+                        rdv.SexeDeduit = false;
+                        change = true;
+                    }
+                }
+            }
+
+            if (rdv.Sexe.Length == 0)
+            {
+                var deduit = annuaire.DeduireSexe(rdv.Prenom);
+                if (deduit.Length > 0)
+                {
+                    rdv.Sexe = deduit;
+                    rdv.SexeDeduit = true;
+                    change = true;
+                }
+            }
+            return change;
+        }
+
+        private static void ReporterSexe(RendezVous rdv, List<Changement> changements)
+        {
+            if (rdv.Sexe is not ("H" or "F") || rdv.SexeDeduit || rdv.Dossier.Length == 0) return;
+            try
+            {
+                var chemin = new PathService().GetPatientJsonPath(rdv.Dossier);
+                if (!File.Exists(chemin)) return;
+
+                var opts = new JsonSerializerOptions
+                {
+                    WriteIndented = true,
+                    PropertyNameCaseInsensitive = true,
+                    Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+                };
+                var meta = JsonSerializer.Deserialize<MedCompanion.Models.PatientMetadata>(File.ReadAllText(chemin), opts);
+                if (meta == null) return;
+
+                if (string.IsNullOrWhiteSpace(meta.Sexe))
+                {
+                    meta.Sexe = rdv.Sexe;
+                    meta.SexeSource = "doctolib";
+                    File.WriteAllText(chemin, JsonSerializer.Serialize(meta, opts), Encoding.UTF8);
+                    changements.Add(new Changement("sexe",
+                        $"{rdv.NomComplet} : sexe {rdv.Sexe} noté d'après la civilité Doctolib"));
+                }
+                else if (!string.Equals(meta.Sexe, rdv.Sexe, StringComparison.OrdinalIgnoreCase)
+                         && !string.Equals(meta.Sexe, "NB", StringComparison.OrdinalIgnoreCase))
+                {
+                    changements.Add(new Changement("conflit",
+                        $"{rdv.NomComplet} : Doctolib écrit {(rdv.Sexe == "H" ? "M." : "Mme")}, le dossier dit {meta.Sexe} — à vérifier"));
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[Agenda] sexe non reporté : {ex.Message}");
+            }
         }
 
         /// <summary>
@@ -408,7 +498,7 @@ namespace MedCompanion.Services.Agenda
         }
 
         private static void AppliquerLigne(RendezVous rdv,
-            (TimeSpan heure, string nom, string motif, DateTime? naissance, string telephone, bool barre) l,
+            (TimeSpan heure, string nom, string motif, DateTime? naissance, string telephone, bool barre, string civilite) l,
             bool nomFiable)
         {
             // Un nom venu du CSV Doctolib ne se corrige pas par une lecture d'écran. Sinon, la vue
@@ -422,6 +512,7 @@ namespace MedCompanion.Services.Agenda
             if (l.motif.Length > 0) rdv.Motif = l.motif;
             if (l.naissance.HasValue) rdv.DateNaissance = l.naissance;
             if (l.telephone.Length > 0) rdv.Telephone = l.telephone;
+            if (!string.IsNullOrEmpty(l.civilite)) { rdv.Sexe = l.civilite; rdv.SexeDeduit = false; }
             if (l.barre) rdv.Statut = "Annulé";
             else if (string.IsNullOrWhiteSpace(rdv.Statut) || (nomFiable && rdv.Statut == "Annulé")) rdv.Statut = "À venir";
         }

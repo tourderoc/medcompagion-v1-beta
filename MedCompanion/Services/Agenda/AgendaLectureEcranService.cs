@@ -22,7 +22,7 @@ namespace MedCompanion.Services.Agenda
 
         /// <summary>Une ligne lue. Date nulle en vue semaine quand la colonne n'a pas pu être datée.</summary>
         public record LigneLue(DateTime? Date, TimeSpan Heure, string Nom, string Motif,
-                               DateTime? DateNaissance, string Telephone, bool Barre);
+                               DateTime? DateNaissance, string Telephone, bool Barre, string Civilite = "");
 
         /// <summary>
         /// Lit UNE colonne de la vue Semaine, c'est-à-dire un jour. Mesuré le 26/09/2026 : sur la
@@ -49,14 +49,16 @@ namespace MedCompanion.Services.Agenda
             prompt.AppendLine();
             prompt.AppendLine("Relève :");
             prompt.AppendLine("- \"heure\"     : l'heure au format HH:MM (ex. \"09:30\") ;");
-            prompt.AppendLine("- \"nom\"       : nom et prénom du patient sans la civilité (retire M., Mme, Mlle) ;");
+            prompt.AppendLine("- \"civilite\"  : la civilité écrite juste devant le nom : \"M\" pour « M. », \"F\" pour « Mme » ou « Mlle »,");
+            prompt.AppendLine("                \"\" si aucune civilité n'est écrite (ne la devine pas d'après le prénom) ;");
+            prompt.AppendLine("- \"nom\"       : nom et prénom du patient SANS la civilité ;");
             prompt.AppendLine("- \"motif\"     : motif de consultation ;");
             prompt.AppendLine("- \"naissance\" : date de naissance au format JJ/MM/AAAA si visible, sinon \"\" ;");
             prompt.AppendLine("- \"barre\"     : true UNIQUEMENT si le nom est barré d'un trait horizontal de rature (annulé) ; sinon false.");
             prompt.AppendLine();
             prompt.AppendLine("Si l'image ne contient aucun rendez-vous (ligne vide ou bandeau), réponds {\"lisible\": false}.");
             prompt.AppendLine("Sinon réponds UNIQUEMENT avec cet objet JSON :");
-            prompt.AppendLine("""{"lisible": true, "heure": "09:30", "nom": "ELLAFI Wassim", "motif": "Enfant - Consultation de suivi de psychiatrie", "naissance": "24/02/2012", "barre": false}""");
+            prompt.AppendLine("""{"lisible": true, "heure": "09:30", "civilite": "M", "nom": "ELLAFI Wassim", "motif": "Enfant - Consultation de suivi de psychiatrie", "naissance": "24/02/2012", "barre": false}""");
 
             var (ok, brut, erreur) = await _vision.AnalyzeImageAsync(prompt.ToString(), bande, maxTokens: 200);
             if (!ok) return (false, null, erreur ?? "échec du modèle");
@@ -73,14 +75,16 @@ namespace MedCompanion.Services.Agenda
                     return (false, null, "ligne ignorée (vide)");
 
                 var heure = LireHeure(Texte(racine, "heure"));
-                var nom = NettoyerNom(Texte(racine, "nom"));
+                var nomBrut = Texte(racine, "nom");
+                var nom = NettoyerNom(nomBrut);
+                var civilite = LireCivilite(Texte(racine, "civilite"), nomBrut);
                 if (heure == null || nom.Length == 0) return (false, null, "heure ou nom manquant");
 
                 var motif = Texte(racine, "motif");
                 var naissance = LireDate(Texte(racine, "naissance"));
                 var barre = racine.TryGetProperty("barre", out var b) && b.ValueKind == JsonValueKind.True;
 
-                var ligneLue = new LigneLue(dateDefaut, heure.Value, nom, motif, naissance, "", barre);
+                var ligneLue = new LigneLue(dateDefaut, heure.Value, nom, motif, naissance, "", barre, civilite);
                 return (true, ligneLue, null);
             }
             catch (Exception ex)
@@ -192,7 +196,9 @@ namespace MedCompanion.Services.Agenda
             p.AppendLine();
             p.AppendLine("Relève toutes les lignes, dans l'ordre où elles apparaissent :");
             p.AppendLine("  - \"heure\"      : colonne Horaire, format HH:MM ;");
-            p.AppendLine("  - \"nom\"        : le patient, sans la civilité (M., Mme) ;");
+            p.AppendLine("  - \"civilite\"   : la civilité écrite devant le nom : \"M\" pour « M. », \"F\" pour « Mme » ou « Mlle »,");
+            p.AppendLine("                   \"\" si aucune n'est écrite (ne la devine pas d'après le prénom) ;");
+            p.AppendLine("  - \"nom\"        : le patient, SANS la civilité ;");
             p.AppendLine("  - \"motif\"      : le motif de consultation, en entier ;");
             p.AppendLine("  - \"naissance\"  : la date de naissance au format JJ/MM/AAAA si la colonne existe, sinon \"\" ;");
             p.AppendLine("  - \"telephone\"  : le téléphone si la colonne existe, sinon \"\" ;");
@@ -209,7 +215,7 @@ namespace MedCompanion.Services.Agenda
             p.AppendLine("Si l'image n'est pas une liste de rendez-vous, réponds {\"lisible\": false, \"rdv\": []}.");
             p.AppendLine();
             p.AppendLine("Réponds UNIQUEMENT avec cet objet JSON :");
-            p.AppendLine("""{ "lisible": true, "date": "26/09/2026", "rdv": [ { "heure": "09:00", "nom": "", "motif": "", "naissance": "", "telephone": "", "barre": false } ] }""");
+            p.AppendLine("""{ "lisible": true, "date": "26/09/2026", "rdv": [ { "heure": "09:00", "civilite": "", "nom": "", "motif": "", "naissance": "", "telephone": "", "barre": false } ] }""");
             return p.ToString();
         }
 
@@ -243,14 +249,16 @@ namespace MedCompanion.Services.Agenda
                 foreach (var e in tableau.EnumerateArray())
                 {
                     var heure = LireHeure(Texte(e, "heure"));
-                    var nom = NettoyerNom(Texte(e, "nom"));
+                    var nomBrut = Texte(e, "nom");
+                    var nom = NettoyerNom(nomBrut);
                     if (heure == null || nom.Length == 0) continue;
 
                     var date = dateGlobale ?? LireJourSemaine(Texte(e, "jour"));
 
                     lignes.Add(new LigneLue(date, heure.Value, nom, Texte(e, "motif"),
                         LireDate(Texte(e, "naissance")), Texte(e, "telephone"),
-                        e.TryGetProperty("barre", out var b) && b.ValueKind == JsonValueKind.True));
+                        e.TryGetProperty("barre", out var b) && b.ValueKind == JsonValueKind.True,
+                        LireCivilite(Texte(e, "civilite"), nomBrut)));
                 }
 
                 return lignes.Count == 0
@@ -274,6 +282,24 @@ namespace MedCompanion.Services.Agenda
             foreach (var civ in new[] { "M. ", "Mme ", "Mlle ", "Monsieur ", "Madame " })
                 if (nom.StartsWith(civ, StringComparison.OrdinalIgnoreCase)) return nom[civ.Length..].Trim();
             return nom;
+        }
+
+        /// <summary>
+        /// Sexe porté par la civilité que Doctolib écrit devant le nom : « H », « F », ou vide.
+        /// On regarde d'abord ce que le modèle a rendu, puis le nom brut au cas où il l'y aurait
+        /// laissée. Jamais d'après le prénom : une civilité absente reste absente.
+        /// </summary>
+        internal static string LireCivilite(string civilite, string nomBrut)
+        {
+            var c = (civilite ?? "").Trim().TrimEnd('.').ToUpperInvariant();
+            if (c is "M" or "MR" or "MONSIEUR") return "H";
+            if (c is "MME" or "MLLE" or "F" or "MADAME" or "MADEMOISELLE") return "F";
+
+            var n = (nomBrut ?? "").TrimStart();
+            if (n.StartsWith("M. ", StringComparison.OrdinalIgnoreCase) || n.StartsWith("Monsieur ", StringComparison.OrdinalIgnoreCase)) return "H";
+            if (n.StartsWith("Mme ", StringComparison.OrdinalIgnoreCase) || n.StartsWith("Mlle ", StringComparison.OrdinalIgnoreCase)
+                || n.StartsWith("Madame ", StringComparison.OrdinalIgnoreCase)) return "F";
+            return "";
         }
 
         private static TimeSpan? LireHeure(string valeur)

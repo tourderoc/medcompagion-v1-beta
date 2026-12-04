@@ -466,9 +466,9 @@ namespace MedCompanion.ViewModels.Agenda
             }
         }
 
-        private static List<(TimeSpan, string, string, DateTime?, string, bool)> Convertir(
+        private static List<(TimeSpan, string, string, DateTime?, string, bool, string)> Convertir(
             IEnumerable<AgendaLectureEcranService.LigneLue> lignes)
-            => lignes.Select(l => (l.Heure, l.Nom, l.Motif, l.DateNaissance, l.Telephone, l.Barre)).ToList();
+            => lignes.Select(l => (l.Heure, l.Nom, l.Motif, l.DateNaissance, l.Telephone, l.Barre, l.Civilite)).ToList();
         public void EffacerLecture()
         {
             Ecarts.Clear();
@@ -560,6 +560,7 @@ namespace MedCompanion.ViewModels.Agenda
             "inconnu" => "⚠",
             "conflit" => "⚠",
             "sans-dossier" => "🗂",
+            "sexe"    => "⚥",
             _         => "❓"
         };
 
@@ -572,6 +573,7 @@ namespace MedCompanion.ViewModels.Agenda
             "inconnu" => "#D35400",
             "conflit" => "#D35400",
             "sans-dossier" => "#5D6D7E",
+            "sexe"    => "#2E86C1",
             _         => "#7D3C98"
         };
     }
@@ -687,6 +689,19 @@ namespace MedCompanion.ViewModels.Agenda
         public string Motif => Rdv.Motif;
         public bool MotifVisible => Hauteur >= 34;
 
+        /// <summary>♂ ou ♀ devant le nom. Foncé quand c'est sûr (civilité Doctolib ou dossier),
+        /// pâle quand ce n'est que le prénom qui le laisse penser.</summary>
+        public string SymboleSexe => Rdv.Sexe switch { "H" => "♂", "F" => "♀", _ => "" };
+        public bool ASexe => SymboleSexe.Length > 0;
+        public string CouleurSexe => (Rdv.Sexe, Rdv.SexeDeduit) switch
+        {
+            ("H", false) => "#1F618D",
+            ("F", false) => "#B03A75",
+            ("H", true)  => "#9DB7CC",
+            ("F", true)  => "#D8A9C3",
+            _            => "#7F8C8D"
+        };
+
         public string Statut => Rdv.Statut;
 
         /// <summary>Annulé : barré et pâli, comme Doctolib le montre. La case reste visible —
@@ -728,6 +743,9 @@ namespace MedCompanion.ViewModels.Agenda
             {
                 var l = new List<string> { $"{Heure} · {Rdv.DureeMinutes} min · {NomComplet}", Motif };
                 if (Rdv.DateNaissance.HasValue) l.Add($"Né(e) le {Rdv.DateNaissance:dd/MM/yyyy} ({Age} ans)");
+                if (ASexe) l.Add(Rdv.SexeDeduit
+                    ? $"Sexe : {(Rdv.Sexe == "H" ? "garçon" : "fille")} (déduit du prénom, à confirmer)"
+                    : $"Sexe : {(Rdv.Sexe == "H" ? "garçon" : "fille")}");
                 if (!string.IsNullOrWhiteSpace(Rdv.Telephone)) l.Add(Rdv.Telephone);
                 l.Add($"Statut Doctolib : {Rdv.Statut}");
                 l.Add(Rdv.Certitude switch

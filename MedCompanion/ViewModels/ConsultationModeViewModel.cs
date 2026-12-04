@@ -8919,6 +8919,10 @@ source: ""MedCompanion""
             // Command Dossier Tab
             SelectDossierTabCommand = new RelayCommand(param =>
             {
+                // La carte occupe la place du dossier : cliquer un intercalaire (SYNTHESE, ADMIN.…)
+                // la referme et ouvre directement l'onglet demandé, sans passer par « ✕ Dossier ».
+                if (IsCarteVisible) IsCarteVisible = false;
+
                 if (param is DossierTab tab)
                     ActiveDossierTab = tab;
                 else if (param is string tabName && Enum.TryParse<DossierTab>(tabName, out var parsedTab))

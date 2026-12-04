@@ -15,6 +15,8 @@ namespace MedCompanion.Models
         public string Nom { get; set; } = string.Empty;
         public string? Dob { get; set; }  // Format: YYYY-MM-DD
         public string? Sexe { get; set; }  // H, F, ou NB
+        /// <summary>D'où vient le sexe : « doctolib » (civilité lue sur la liste du jour). Vide = saisi à la main ou ancien dossier.</summary>
+        public string? SexeSource { get; set; }
         public string? LieuNaissance { get; set; }  // Ville de naissance
         
         // === Photo ===

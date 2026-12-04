@@ -31,6 +31,16 @@ namespace MedCompanion.Models.Agenda
         public string Telephone { get; set; } = "";
         public string Email { get; set; } = "";
 
+        /// <summary>
+        /// « H » ou « F », lu sur la civilité (M., Mme) de la vue Liste de Doctolib. Vide quand
+        /// la ligne n'en portait pas (vue Semaine, CSV) : on ne le devine pas ici.
+        /// </summary>
+        public string Sexe { get; set; } = "";
+
+        /// <summary>Vrai quand le sexe vient seulement du prénom (aucune civilité lue, pas de
+        /// sexe dans le dossier) : affiché en pâle, jamais écrit dans un dossier.</summary>
+        public bool SexeDeduit { get; set; }
+
         public bool NouveauPatient { get; set; }
         public bool PrisSurInternet { get; set; }
         public string Notes { get; set; } = "";

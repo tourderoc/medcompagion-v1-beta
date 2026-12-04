@@ -70,6 +70,50 @@ namespace MedCompanion.Services.Agenda
                 .ToList();
 
             _liens = ChargerLiens();
+
+            // Ce que les dossiers savent déjà du sexe : par dossier, et par prénom pour déduire
+            // celui d'un enfant dont on ne sait rien d'autre.
+            _sexeParDossier = new(StringComparer.Ordinal);
+            _sexeParPrenom = new();
+            foreach (var p in index.GetAllPatients())
+            {
+                var s = (p.Sexe ?? "").Trim().ToUpperInvariant();
+                if (s is not ("H" or "F")) continue;
+                _sexeParDossier[p.Id] = s;
+                var k = Cle(p.Prenom);
+                if (k.Length == 0) continue;
+                _sexeParPrenom.TryGetValue(k, out var c);
+                _sexeParPrenom[k] = s == "H" ? (c.H + 1, c.F) : (c.H, c.F + 1);
+            }
+        }
+
+        private Dictionary<string, string> _sexeParDossier = new(StringComparer.Ordinal);
+        private Dictionary<string, (int H, int F)> _sexeParPrenom = new();
+
+        /// <summary>Sexe inscrit au dossier (« H » ou « F »), vide s'il n'y en a pas.</summary>
+        public string SexeDuDossier(string dossier)
+            => _sexeParDossier.TryGetValue(dossier ?? "", out var s) ? s : "";
+
+        /// <summary>
+        /// Sexe d'après le prénom, appris des dossiers de Med : « H » ou « F » seulement si au
+        /// moins deux dossiers portent ce prénom et qu'ils sont tous du même sexe. Un prénom rare,
+        /// inconnu ou mixte (Camille, Dylan…) rend vide : Med ne devine pas.
+        /// </summary>
+        public string DeduireSexe(string prenom)
+        {
+            var complet = Cle(prenom);
+            if (complet.Length == 0) return "";
+
+            if (!_sexeParPrenom.TryGetValue(complet, out var c))
+            {
+                // « Marie-Lou », « Jean Baptiste » : à défaut, le premier prénom.
+                var premier = (prenom ?? "").Split(new[] { ' ', '-' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
+                if (!_sexeParPrenom.TryGetValue(Cle(premier), out c)) return "";
+            }
+            if (c.H + c.F < 2) return "";
+            if (c.F == 0) return "H";
+            if (c.H == 0) return "F";
+            return "";
         }
 
         /// <summary>
