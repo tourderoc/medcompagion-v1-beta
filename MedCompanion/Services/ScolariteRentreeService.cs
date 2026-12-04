@@ -63,10 +63,7 @@ namespace MedCompanion.Services
                 if (dlg.Choix == Dialogs.RentreeScolaireDialog.Reponse.PlusTard) return false;
 
                 if (dlg.Choix == Dialogs.RentreeScolaireDialog.Reponse.MiseAJour)
-                {
-                    meta.Ecole  = dlg.Ecole;
-                    meta.Classe = dlg.Classe;
-                }
+                    dlg.Appliquer(meta);   // école, classe et coordonnées vérifiées
 
                 meta.DateConfirmationScolarite = DateTime.Today;
                 Enregistrer(chemin, meta);

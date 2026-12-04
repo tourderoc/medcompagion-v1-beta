@@ -13,9 +13,10 @@ namespace MedCompanion.Views.Consultation
         public PatientContextDetails CompletedDetails { get; private set; }
         public bool IsSaved { get; private set; } = false;
 
-        private readonly EcoleAnnuaireService _ecoleService = new();      // repli réseau
-        private readonly EcoleLocaleService    _ecoleLocale = new();      // socle hors ligne
-        private readonly EcoleSurcoucheService _surcouche   = new();      // alias + corrections
+        // Recherche partagée avec la question de rentrée (alias, socle local, repli réseau).
+        private readonly EcoleRecherche _recherche = new();
+        private EcoleLocaleService    _ecoleLocale => _recherche.Locale;
+        private EcoleSurcoucheService _surcouche   => _recherche.Surcouche;
         private EcoleAnnuaireResult? _selectedEcole;
 
         /// <summary>
@@ -183,64 +184,11 @@ namespace MedCompanion.Views.Consultation
 
             try
             {
-                // 1. Nom d'usage déjà appris — court-circuite tout le reste.
-                var uaiConnu = _surcouche.ResoudreAlias(nom);
-                if (uaiConnu != null)
-                {
-                    var connue = _ecoleLocale.TrouverParUai(uaiConnu);
-                    if (connue != null)
-                    {
-                        FillCoordonnees(_surcouche.Appliquer(connue));
-                        ShowRechercheStatut("✓ École reconnue (nom d'usage enregistré).", isError: false);
-                        return;
-                    }
-                }
+                var (resultats, statut, erreur) = await _recherche.RechercherAsync(
+                    nom, commune, enCours => ShowRechercheStatut(enCours, isError: false));
 
-                // 2. Socle local, tolérant aux fautes sur le nom ET sur la ville.
-                if (_ecoleLocale.AssurerCharge())
-                {
-                    var locaux = _ecoleLocale.Rechercher(nom, commune);
-                    if (locaux.Count > 0)
-                    {
-                        AfficherResultats(locaux, SuffixeFraicheur());
-                        return;
-                    }
-                }
-
-                // 3. Repli réseau : annuaire jamais téléchargé, ou établissement absent du socle
-                //    (annuaire local vieilli, école récente).
-                ShowRechercheStatut(_ecoleLocale.EstDisponible
-                    ? "Rien en local — recherche en ligne..."
-                    : "Annuaire local absent — recherche en ligne...", isError: false);
-
-                var (ok, results, error) = await _ecoleService.SearchAsync(nom, commune);
-
-                // Le filtre commune de l'API distante est littéral : une faute de frappe sur la
-                // ville y ramène zéro résultat alors que l'école existe. On relance sans elle
-                // plutôt que d'annoncer un échec.
-                if (ok && results.Count == 0 && !string.IsNullOrWhiteSpace(commune))
-                {
-                    var (ok2, results2, _) = await _ecoleService.SearchAsync(nom, null);
-                    if (ok2 && results2.Count > 0)
-                    {
-                        AfficherResultats(results2, " — ville ignorée, vérifiez le code postal");
-                        return;
-                    }
-                }
-
-                if (!ok)
-                {
-                    ShowRechercheStatut(error ?? "Recherche impossible.", isError: true);
-                    return;
-                }
-
-                if (results.Count == 0)
-                {
-                    ShowRechercheStatut("Aucun établissement trouvé. Vérifiez le nom ou saisissez les coordonnées manuellement.", isError: true);
-                    return;
-                }
-
-                AfficherResultats(results, "");
+                if (resultats.Count > 0) AfficherResultats(resultats);
+                ShowRechercheStatut(statut, erreur);
             }
             catch (Exception ex)
             {
@@ -257,7 +205,7 @@ namespace MedCompanion.Views.Consultation
         /// désormais approximative, un résultat unique n'est plus une certitude — le médecin doit
         /// pouvoir voir sur quoi il est tombé avant de valider les coordonnées.
         /// </summary>
-        private void AfficherResultats(System.Collections.Generic.List<EcoleAnnuaireResult> resultats, string suffixe)
+        private void AfficherResultats(System.Collections.Generic.List<EcoleAnnuaireResult> resultats)
         {
             // La liste reste en fiches OFFICIELLES ; les corrections ne sont appliquées qu'à
             // l'affichage des coordonnées (FillCoordonnees), pour garder de quoi comparer au moment
@@ -269,11 +217,6 @@ namespace MedCompanion.Views.Consultation
                 CmbEcoleResultats.ItemsSource   = resultats;
                 CmbEcoleResultats.SelectedIndex = 0;
                 PanelResultats.Visibility       = Visibility.Visible;
-                ShowRechercheStatut($"{resultats.Count} établissements possibles — vérifiez la sélection{suffixe}.", isError: false);
-            }
-            else
-            {
-                ShowRechercheStatut($"✓ Établissement trouvé — vérifiez les coordonnées{suffixe}.", isError: false);
             }
         }
 
@@ -337,18 +280,6 @@ namespace MedCompanion.Views.Consultation
                 BtnTelechargerAnnuaire.IsEnabled = true;
                 BtnRechercheEcole.IsEnabled = true;
             }
-        }
-
-        /// <summary>Âge de la copie locale, à afficher : elle vieillit en silence.</summary>
-        private string SuffixeFraicheur()
-        {
-            var date = _ecoleLocale.DateTelechargement;
-            if (date == null) return "";
-
-            var jours = (int)(DateTime.Now - date.Value).TotalDays;
-            return jours > 180
-                ? $" — annuaire local du {date:dd/MM/yyyy}, pensez à l'actualiser"
-                : $" — annuaire local du {date:dd/MM/yyyy}";
         }
 
         private void CmbEcoleResultats_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -485,26 +416,7 @@ namespace MedCompanion.Views.Consultation
         /// Silencieux : rien à valider, l'apprentissage se fait en enregistrant la consultation.
         /// </summary>
         private void ApprendreDeLaSaisie()
-        {
-            if (_selectedEcole == null || string.IsNullOrWhiteSpace(_selectedEcole.Uai)) return;
-
-            try
-            {
-                // Nom d'usage : uniquement si la saisie ne retombe pas déjà sur l'officiel, sinon on
-                // encombrerait la table d'alias inutiles à chaque recherche réussie.
-                var saisieN   = EcoleLocaleService.Normaliser(_saisieRecherche);
-                var officielN = EcoleLocaleService.Normaliser(_selectedEcole.Nom);
-                if (saisieN.Length > 2 && !officielN.Contains(saisieN, StringComparison.Ordinal))
-                    _surcouche.EnregistrerAlias(_saisieRecherche, _selectedEcole.Uai);
-
-                _surcouche.EnregistrerCorrections(
-                    _selectedEcole,
-                    TxtEcoleEmail.Text.Trim(),
-                    TxtEcoleTel.Text.Trim(),
-                    TxtEcoleAdresse.Text.Trim(),
-                    null);
-            }
-            catch { /* l'apprentissage est un bonus : il ne doit jamais empêcher l'enregistrement */ }
-        }
+            => _recherche.Apprendre(_saisieRecherche, _selectedEcole,
+                                    TxtEcoleEmail.Text.Trim(), TxtEcoleTel.Text.Trim(), TxtEcoleAdresse.Text.Trim());
     }
 }

@@ -109,6 +109,13 @@ But : **toujours un moteur actif** pour Élise (et plus tard l'interne), Gemma r
 
 **Codée le 03/11/2026** (`Views/Pilotage/LlamaServerControl.Serveurs.cs`) : sous le bandeau du panneau Pilotage, le mode (un ou deux serveurs) puis une ligne par serveur — carte, port, état, modèle chargé (lecture d'image signalée), plafond de contexte de la carte, température GPU (et mémoire HBM), mémoire utilisée, consommation — avec ⟳ / ▶ et ⏻ propres à chaque serveur (redémarre sur son modèle habituel, `LlamaCppServerManager.ProfilTexteDe`). Le bandeau du haut précise la carte du modèle sélectionné. Chaque fiche de modèle dit sa carte et son plafond (24 576 sur la V100 ; 10 240 pour la vision, voix gardée). Compile ; **à voir dans Med**.
 
+### ⚠ 03/11/2026 après-midi — V100 en panne mémoire, deux serveurs COUPÉS
+- 12 h 15, 12 h 22, 12 h 27 : trois figements complets du PC (Kernel-Power 41), chaque fois que Med chargeait Qwen sur la V100. Le pilote signale **« HBM, Uncorrectable DRAM error in FBPA 11 subpartition 0 »** (adresses 0x177f5d720 ≈ 5,9 Go, puis 0x3fdeed7a0 / 0x3fded80a0 / 0x3fdedc080 ≈ 16 Go), puis « Dynamic Page Retirement: Fatal Error, unable to retire page » et « GPU Reset Required ». Le llama-server de la V100 s'arrête (0xc0000409) et Windows se fige.
+- Toujours la même zone (FBPA 11, sous-partition 0) : défaut matériel probable d'une pile HBM (carte d'occasion), un mauvais contact thermique n'est pas exclu. Au repos, après redémarrage : 28 °C, compteurs ECC et pages retirées à 0 (rien n'a été enregistré).
+- **Bouton de secours activé à 12 h 3x** : `LlamaCppDeuxServeurs: false` (sauvegarde `appsettings.json.avant-secours-v100.bak`). Med revient à un seul serveur sur la 5060 Ti ; la V100 n'est plus que lue par la pastille (NVML, sans risque).
+- **Même sans Med sur la V100**, trois autres figements (12 h 41, 12 h 45, 13 h 21) et de nouvelles erreurs HBM à 13 h 20 et 13 h 23, juste après un démarrage : le pilote les trouve en initialisant la carte. Depuis 13 h 23 le 03/11, la V100 a **disparu du bus** (Gestionnaire de périphériques : CM_PROB_PHANTOM, absente de nvidia-smi). Relevé le 05/11. → Carte à retirer du PC avant le prochain redémarrage, et à renvoyer.
+- Ne pas réactiver avant un test mémoire de la V100 (qui figera le PC s'il trouve l'erreur) et une décision sur un retour au vendeur.
+
 ### Étape 6 — Vérification
 - Compiler (`dotnet build medcompagnio2.sln`).
 - Lancer Med : les deux serveurs démarrent, l'un après l'autre ; `nvidia-smi` montre Gemma sur la 5060 Ti et Qwen sur la V100.
