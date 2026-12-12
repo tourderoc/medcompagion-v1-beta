@@ -436,13 +436,18 @@ namespace MedCompanion.Services.LLM
                 if (_estBasalt)
                 {
                     var basaltRoot = Directory.GetParent(Path.GetDirectoryName(ExePath)!)?.FullName ?? Path.GetDirectoryName(ExePath)!;
+                    // Sur 32 Go de RAM, réduire le pool de checkpoints (4 Go → 512 Mo) et garder
+                    // 6 Go libres pour Windows/Chrome ; dès passage à 64 Go, Basalt retrouve 4 Go de pool.
+                    var ramTotaleGo = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / (1024.0 * 1024.0 * 1024.0);
+                    var checkpointPoolMib = ramTotaleGo >= 48.0 ? 4096 : 512;
                     psi = new ProcessStartInfo
                     {
                         FileName               = ExePath,
                         WorkingDirectory       = basaltRoot,
                         Arguments              = $"serve \"{profile.ModelPath}\" --gpu 0 --port {Port} --kv int8 " +
                                                  $"--max-context {ctxEffectif} --max-running {_maxRunning} " +
-                                                 $"--vram-reserve-mib 700 --vision dynamic",
+                                                 $"--vram-reserve-mib 700 --ram-reserve-mib 6144 " +
+                                                 $"--checkpoint-pool-mib {checkpointPoolMib} --vision dynamic",
                         UseShellExecute        = false,
                         CreateNoWindow         = true,
                         RedirectStandardOutput = true,
