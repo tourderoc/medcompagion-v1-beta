@@ -471,6 +471,28 @@ namespace MedCompanion.Services
         }
         
         /// <summary>
+        /// Dates de première et de dernière note d'un patient, en une seule lecture du disque.
+        /// </summary>
+        public (DateTime? premiere, DateTime? derniere) GetConsultationBounds(string patientId)
+        {
+            var notes = GetPatientNotes(patientId);
+            return notes.Count > 0 ? (notes.Min(n => n.date), notes.Max(n => n.date)) : (null, null);
+        }
+
+        /// <summary>
+        /// Date de création du dossier à afficher. Le dossier ne garde aucune date de création
+        /// enregistrée ; celle du dossier sur le disque est le jour de la copie ou de la
+        /// restauration (06/09/2026 pour tous), donc postérieure aux consultations. On prend la
+        /// plus ancienne des deux : un dossier ne peut pas être créé après sa première note.
+        /// </summary>
+        public DateTime GetCreationDate(string patientId, DateTime? premiereNote)
+        {
+            var disque = GetCreationDate(patientId);
+            if (!premiereNote.HasValue) return disque;
+            return disque == DateTime.MinValue || premiereNote.Value < disque ? premiereNote.Value.Date : disque;
+        }
+
+        /// <summary>
         /// Récupère la date de la dernière consultation (note la plus récente)
         /// </summary>
         public DateTime? GetLastConsultationDate(string patientId)

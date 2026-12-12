@@ -32,10 +32,26 @@ namespace MedCompanion.Helpers
             {
                 // Forcer le rafraîchissement en réinitialisant le document
                 rtb.Document = new FlowDocument(); // Réinitialiser d'abord
-                rtb.Document = doc; // Puis assigner le nouveau document
+
+                // Un FlowDocument ne peut appartenir qu'à UNE RichTextBox. Quand le même contenu est
+                // affiché à deux endroits (vue normale et plein écran du dossier), la seconde reçoit
+                // une copie : sans cela, « Le document appartient déjà à un autre RichTextBox ».
+                var aAfficher = doc.Parent != null && !ReferenceEquals(doc.Parent, rtb) ? Copier(doc) : doc;
+                rtb.Document = aAfficher; // Puis assigner le nouveau document
 
                 System.Diagnostics.Debug.WriteLine($"[RichTextBoxHelper] Document mis à jour - Blocks: {doc.Blocks.Count}");
             }
+        }
+
+        /// <summary>Copie fidèle (mise en forme comprise) d'un document déjà affiché ailleurs.</summary>
+        private static FlowDocument Copier(FlowDocument source)
+        {
+            var copie = new FlowDocument();
+            using var flux = new System.IO.MemoryStream();
+            new TextRange(source.ContentStart, source.ContentEnd).Save(flux, DataFormats.XamlPackage);
+            flux.Position = 0;
+            new TextRange(copie.ContentStart, copie.ContentEnd).Load(flux, DataFormats.XamlPackage);
+            return copie;
         }
     }
 }

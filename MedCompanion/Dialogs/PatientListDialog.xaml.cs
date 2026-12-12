@@ -97,8 +97,8 @@ namespace MedCompanion.Dialogs
             foreach (var patient in allPatients)
             {
                 var metadata = _patientIndex.GetMetadata(patient.Id);
-                var lastConsult = _patientIndex.GetLastConsultationDate(patient.Id);
-                var creationDate = _patientIndex.GetCreationDate(patient.Id);
+                var (premiereConsult, lastConsult) = _patientIndex.GetConsultationBounds(patient.Id);
+                var creationDate = _patientIndex.GetCreationDate(patient.Id, premiereConsult);
 
                 // NE PAS calculer les doublons ici - sera fait à la demande
                 result.Add(new PatientDisplayInfo

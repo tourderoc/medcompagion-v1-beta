@@ -116,6 +116,16 @@ But : **toujours un moteur actif** pour Élise (et plus tard l'interne), Gemma r
 - **Même sans Med sur la V100**, trois autres figements (12 h 41, 12 h 45, 13 h 21) et de nouvelles erreurs HBM à 13 h 20 et 13 h 23, juste après un démarrage : le pilote les trouve en initialisant la carte. Depuis 13 h 23 le 03/11, la V100 a **disparu du bus** (Gestionnaire de périphériques : CM_PROB_PHANTOM, absente de nvidia-smi). Relevé le 05/11. → Carte à retirer du PC avant le prochain redémarrage, et à renvoyer.
 - Ne pas réactiver avant un test mémoire de la V100 (qui figera le PC s'il trouve l'erreur) et une décision sur un retour au vendeur.
 
+### ✅ 11/12/2026 — Nouvelle V100 montée et testée
+- Carte renvoyée ; une autre V100 SXM2 16 Go montée le 11/12 (01:00.0, PCIe 3.0 x4, TCC), UUID **`GPU-d59575ad-992a-e787-d7d5-d2a8dfc7bce8`**, série 0323217080135.
+- Piège : le pilote **Data Center 581.80** avait disparu du magasin de pilotes (seul le GeForce 581.80 restait), d'où une « erreur d'installation » de la carte. Réinstallé à la main par le Gestionnaire de périphériques depuis `N:\PosteTravail\Desktop\pilote carte\581.80-data-center-...\Display.Driver`.
+- Au repos : ECC 0, pages retirées 0, 25 °C. `LlamaCppV100GpuUuid` mis à jour (copie `appsettings.json.avant-nouvelle-v100.bak`).
+- **Test de charge 60 min** (llama-server V100, Qwen IQ4_XS, MTP n-max 3, `-c 24576`, cache q8_0, 237 requêtes de ~9 000 tokens) : **47,4 t/s** en moyenne (40,7-52,2), 1 530 MHz sans baisse, puce 55 °C et HBM 60 °C au plus (stables au bout de 7 min), 15,2 Go, **ECC 0, aucune erreur du pilote**.
+- **Deux serveurs réactivés le 11/12 au soir** sur feu vert du médecin (`LlamaCppDeuxServeurs: true`, copie `appsettings.json.avant-reactivation-deux-serveurs.bak`). Vision inchangée : bascule sur la 5060 Ti (§3).
+- **Premier usage dans Med, 11/12 à 19 h 11** : Gemma chargé sur la 5060 Ti, puis Qwen sur la V100. Une réponse longue de Qwen (~2 650 tokens) à **67-69 t/s**, MTP accepté à 79 % (longueur moyenne 3,38), contre ~40 t/s pour Qwen sur la 5060 Ti seule. Aucune erreur du pilote ; V100 retombée à 25 °C après la fermeture de Med. Le médecin juge l'essai réussi.
+- **À surveiller les premières semaines** : la pastille V100 (attendu 50-60 °C en charge) ; au moindre figement, relire tout de suite `nvidia-smi -q -d ECC,PAGE_RETIREMENT` et le journal `nvlddmkm`. Garder l'emballage jusqu'à la fin du délai de retour.
+- **Reste l'étape 6 à l'usage réel** : un scan lu par vision avec le retour automatique de Gemma, Élise qui répond pendant ce temps (repli sur Qwen), une synthèse sur Qwen sans chargement.
+
 ### Étape 6 — Vérification
 - Compiler (`dotnet build medcompagnio2.sln`).
 - Lancer Med : les deux serveurs démarrent, l'un après l'autre ; `nvidia-smi` montre Gemma sur la 5060 Ti et Qwen sur la V100.
