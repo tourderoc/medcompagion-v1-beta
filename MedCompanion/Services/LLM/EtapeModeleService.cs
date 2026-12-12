@@ -110,10 +110,25 @@ namespace MedCompanion.Services.LLM
         /// </summary>
         public async Task<(bool bascule, string? message)> AssurerModeleAsync(string etapeId)
         {
-            if (!Actif) return (false, null);
+            AffectationEtape? cible;
+            if (LlamaCppServerManager.ModeBasalt)
+            {
+                // Mode Option B1 : Qwen4-35B (5060 Ti) pour toute la clinique, les courriers et la
+                // vision ; Gemma 4 (V100) réservé exclusivement à Élise (secrétaire) et au futur Interne.
+                var etape = EtapesConsultation.Par(etapeId);
+                if (etape?.EnArrierePlan == true) return (false, null);
 
-            var cible = Affectation(etapeId);
-            if (cible == null) return (false, null);
+                var modele = string.Equals(etapeId, EtapesConsultation.EtapeSecretaire, StringComparison.OrdinalIgnoreCase)
+                    ? LlamaCppProfiles.Gemma4Qat.Id
+                    : LlamaCppProfiles.Qwen4Basalt.Id;
+                cible = new AffectationEtape { Provider = "LlamaCpp", Model = modele };
+            }
+            else
+            {
+                if (!Actif) return (false, null);
+                cible = Affectation(etapeId);
+                if (cible == null) return (false, null);
+            }
 
             await _verrou.WaitAsync().ConfigureAwait(false);
             try

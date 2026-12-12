@@ -40,14 +40,30 @@ namespace MedCompanion.Services.LLM
         /// avant un modèle non-Gemma) : seulement sur la carte qui porte la voix.</summary>
         private readonly bool _porteLaVoix;
 
-        public LlamaCppServeur(string nom, string exePath, string uuid, int port, int contexteMax, bool porteLaVoix)
+        /// <summary>Vrai quand ce serveur pilote Basalt (basalt.exe) au lieu de llama-server.exe.</summary>
+        private readonly bool _estBasalt;
+
+        /// <summary>Nombre de requêtes simultanées sur Basalt (--max-running).</summary>
+        private readonly int _maxRunning;
+
+        /// <summary>Envoie une requête silencieuse d'un token juste après le démarrage pour absorber la
+        /// compilation JIT CUDA du tout premier prompt sur la V100 (Gemma 4).</summary>
+        private readonly bool _chauffePremierAppel;
+
+        public bool EstBasalt => _estBasalt;
+
+        public LlamaCppServeur(string nom, string exePath, string uuid, int port, int contexteMax, bool porteLaVoix,
+                               bool estBasalt = false, int maxRunning = 1, bool chauffePremierAppel = false)
         {
-            Nom          = nom;
-            ExePath      = exePath;
-            _uuid        = uuid?.Trim() ?? "";
-            Port         = port;
-            _contexteMax = contexteMax;
-            _porteLaVoix = porteLaVoix;
+            Nom                  = nom;
+            ExePath              = exePath;
+            _uuid                = uuid?.Trim() ?? "";
+            Port                 = port;
+            _contexteMax         = contexteMax;
+            _porteLaVoix         = porteLaVoix;
+            _estBasalt           = estBasalt;
+            _maxRunning          = Math.Max(1, maxRunning);
+            _chauffePremierAppel = chauffePremierAppel;
         }
 
         /// <summary>UUID de la carte (pastilles, panneau Pilotage).</summary>
@@ -304,12 +320,16 @@ namespace MedCompanion.Services.LLM
                 //
                 // L'interrupteur de raisonnement ne compte que pour un modèle qui raisonne : sans
                 // cette nuance, basculer la réflexion de Qwen (V100) redémarrerait Gemma pour rien.
-                bool sameMode = _runningModeIsVision == forVision
-                             && (!wantedProfile.SupportsReasoning || _runningReasoningEnabled == ReasoningEnabled)
-                             && _runningProfile == wantedProfile;
+                // En mode Basalt, vision (--vision dynamic) et réflexion (par requête) ne nécessitent
+                // aucun redémarrage : une fois le paquet chargé, le serveur répond à tout sans bascule.
+                bool sameMode = _estBasalt
+                    ? (_runningProfile != null)
+                    : (_runningModeIsVision == forVision
+                       && (!wantedProfile.SupportsReasoning || _runningReasoningEnabled == ReasoningEnabled)
+                       && _runningProfile == wantedProfile);
 
                 if (IsRunning && sameMode)
-                    return (true, "llama-server déjà actif");
+                    return (true, _estBasalt ? "Basalt déjà actif" : "llama-server déjà actif");
 
                 if (IsRunning && !sameMode)
                     StopInternal();
@@ -317,7 +337,7 @@ namespace MedCompanion.Services.LLM
                 if (_process != null && _process.HasExited)
                     _process = null;
 
-                // Nettoyer tout llama-server.exe orphelin d'une session précédente (crash, fermeture
+                // Nettoyer tout serveur orphelin d'une session précédente (crash, fermeture
                 // forcée sans passer par Window_Closing...) : sans ça, on démarrerait un second
                 // process en plus de l'orphelin, doublant la charge GPU/RAM et dégradant la vitesse.
                 KillOrphanProcesses();
@@ -325,10 +345,10 @@ namespace MedCompanion.Services.LLM
                 var profile = wantedProfile;
 
                 if (!File.Exists(ExePath))
-                    return (false, $"llama-server.exe introuvable : {ExePath}");
+                    return (false, $"{(_estBasalt ? "basalt.exe" : "llama-server.exe")} introuvable : {ExePath}");
                 // Testé avant IsReady : sans dossier, le message « modèle introuvable » afficherait un
                 // chemin vide et enverrait chercher un fichier manquant au lieu d'un réglage manquant.
-                if (!LlamaCppProfiles.ModelsDirConfigure)
+                if (!_estBasalt && !LlamaCppProfiles.ModelsDirConfigure)
                     return (false, "Dossier des modèles llama.cpp non renseigné (réglage LlamaCppModelsDir) : aucun modèle ne peut être chargé.");
                 // IsReady et non File.Exists : pendant un téléchargement le fichier existe déjà mais
                 // tronqué, et llama-server échoue alors sur un GGUF invalide sans message clair.
@@ -337,13 +357,13 @@ namespace MedCompanion.Services.LLM
                     var progress = profile.DownloadProgress;
                     return (false, progress is double pct
                         ? $"{profile.ShortName} : téléchargement en cours ({pct * 100:0} %)."
-                        : $"Modèle GGUF introuvable ({profile.DisplayName}) : {profile.ModelPath}");
+                        : $"Modèle introuvable ({profile.DisplayName}) : {profile.ModelPath}");
                 }
-                if (forVision && !profile.HasVision)
+                if (!_estBasalt && forVision && !profile.HasVision)
                     return (false, $"{profile.DisplayName} n'a pas de projecteur de vision configuré.");
-                if (forVision && !File.Exists(profile.MmprojPath))
+                if (!_estBasalt && forVision && !File.Exists(profile.MmprojPath))
                     return (false, $"Fichier vision (mmproj) introuvable : {profile.MmprojPath}");
-                if (profile.MtpEffective && !string.IsNullOrEmpty(profile.DraftModelPath)
+                if (!_estBasalt && profile.MtpEffective && !string.IsNullOrEmpty(profile.DraftModelPath)
                     && !File.Exists(profile.DraftModelPath))
                     return (false, $"Brouillon MTP introuvable : {profile.DraftModelPath}");
 
@@ -411,24 +431,52 @@ namespace MedCompanion.Services.LLM
                 // Mode de lecture du fichier, réglable pour comparer (voir AppSettings.LlamaCppLoadMode).
                 var loadArgs = $"--load-mode {LireModeChargement()} ";
 
-                var psi = new ProcessStartInfo
+                ProcessStartInfo psi;
+                var ctxEffectif = Math.Min(profile.ContextSize, Math.Min(_contexteMax, contexteMax));
+                if (_estBasalt)
                 {
-                    FileName               = ExePath,
-                    // Vision et MTP s'excluent : chaque mode a son jeu d'arguments (voir forVision).
-                    Arguments              = $"-m \"{profile.ModelPath}\" " + loadArgs +
-                                              visionArgs +
-                                              reasoningArgs +
-                                              mtpArgs +
-                                              $"-ngl 99 -np 1 -kvu " +
-                                              $"-fa on " + kvArgs +
-                                              $"-c {Math.Min(profile.ContextSize, Math.Min(_contexteMax, contexteMax))} " +
-                                              effortArgs + budgetArgs +
-                                              $"--port {Port}",
-                    UseShellExecute        = false,
-                    CreateNoWindow         = true,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError  = true
-                };
+                    var basaltRoot = Directory.GetParent(Path.GetDirectoryName(ExePath)!)?.FullName ?? Path.GetDirectoryName(ExePath)!;
+                    psi = new ProcessStartInfo
+                    {
+                        FileName               = ExePath,
+                        WorkingDirectory       = basaltRoot,
+                        Arguments              = $"serve \"{profile.ModelPath}\" --gpu 0 --port {Port} --kv int8 " +
+                                                 $"--max-context {ctxEffectif} --max-running {_maxRunning} " +
+                                                 $"--vram-reserve-mib 700 --vision dynamic",
+                        UseShellExecute        = false,
+                        CreateNoWindow         = true,
+                        RedirectStandardOutput = true,
+                        RedirectStandardError  = true
+                    };
+                    // Garantir que les DLL runtime CUDA 13.1 sont visibles par basalt.exe.
+                    const string cuda13Bin = @"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.1\bin";
+                    if (Directory.Exists(cuda13Bin))
+                    {
+                        var pathActuel = Environment.GetEnvironmentVariable("PATH") ?? "";
+                        psi.EnvironmentVariables["PATH"] = $"{cuda13Bin};{pathActuel}";
+                    }
+                }
+                else
+                {
+                    psi = new ProcessStartInfo
+                    {
+                        FileName               = ExePath,
+                        // Vision et MTP s'excluent : chaque mode a son jeu d'arguments (voir forVision).
+                        Arguments              = $"-m \"{profile.ModelPath}\" " + loadArgs +
+                                                  visionArgs +
+                                                  reasoningArgs +
+                                                  mtpArgs +
+                                                  $"-ngl 99 -np 1 -kvu " +
+                                                  $"-fa on " + kvArgs +
+                                                  $"-c {ctxEffectif} " +
+                                                  effortArgs + budgetArgs +
+                                                  $"--port {Port}",
+                        UseShellExecute        = false,
+                        CreateNoWindow         = true,
+                        RedirectStandardOutput = true,
+                        RedirectStandardError  = true
+                    };
+                }
 
                 AppliquerCarteGraphique(psi);
 
@@ -553,7 +601,7 @@ namespace MedCompanion.Services.LLM
                 var startGeneration = Volatile.Read(ref _stopGeneration);
                 var proc            = _process;
 
-                var deadline = DateTime.Now.AddSeconds(150);
+                var deadline = DateTime.Now.AddSeconds(_estBasalt ? 240 : 150);
                 while (DateTime.Now < deadline)
                 {
                     // Un arrêt a-t-il été demandé pendant qu'on chargeait (bascule vers Gemma...) ?
@@ -577,7 +625,7 @@ namespace MedCompanion.Services.LLM
                             if (ReferenceEquals(_process, proc)) _process = null;
                             return (false, "Démarrage annulé : changement de modèle demandé pendant le chargement.");
                         }
-                        _runningModeIsVision      = forVision;
+                        _runningModeIsVision      = _estBasalt ? false : forVision;
                         _runningReasoningEnabled  = ReasoningEnabled;
                         _runningProfile           = profile;
                         DureeDernierChargement    = _chronoChargement.Elapsed;
@@ -590,7 +638,9 @@ namespace MedCompanion.Services.LLM
                                 $"# serveur prêt · {DureeDernierChargement.TotalSeconds:0.0} s après la demande · " +
                                 $"{(DureeDernierChargement - avantLancement).TotalSeconds:0.0} s après le lancement du process");
                         StartIdleWatcher();
-                        return (true, "llama-server démarré et prêt.");
+                        if (_chauffePremierAppel)
+                            _ = ChaufferPremierAppelAsync();
+                        return (true, _estBasalt ? "Basalt démarré et prêt." : "llama-server démarré et prêt.");
                     }
 
                     // Polling adaptatif : 50 ms pendant les 4 premières secondes (pour attraper la mise en
@@ -628,7 +678,8 @@ namespace MedCompanion.Services.LLM
         {
             try
             {
-                foreach (var proc in Process.GetProcessesByName("llama-server"))
+                var nomProc = _estBasalt ? "basalt" : "llama-server";
+                foreach (var proc in Process.GetProcessesByName(nomProc))
                 {
                     if (keepTracked && _process != null && proc.Id == _process.Id) continue;
                     if (!IsOurServer(proc)) continue;
@@ -707,7 +758,17 @@ namespace MedCompanion.Services.LLM
             try
             {
                 var path = proc.MainModule?.FileName;
-                return path != null && string.Equals(path, ExePath, StringComparison.OrdinalIgnoreCase);
+                if (path == null) return false;
+                if (string.Equals(path, ExePath, StringComparison.OrdinalIgnoreCase)) return true;
+                // Basalt lance un serveur HTTP Python enfant (.venv\Scripts\python.exe) qui tient le port TCP.
+                if (_estBasalt)
+                {
+                    var basaltRoot = Directory.GetParent(Path.GetDirectoryName(ExePath)!)?.FullName;
+                    if (!string.IsNullOrEmpty(basaltRoot)
+                        && path.StartsWith(basaltRoot, StringComparison.OrdinalIgnoreCase))
+                        return true;
+                }
+                return false;
             }
             catch
             {
@@ -788,12 +849,34 @@ namespace MedCompanion.Services.LLM
             try
             {
                 var resp = await _healthClient.GetAsync($"{BaseUrl}/health");
-                return resp.IsSuccessStatusCode;
+                if (!resp.IsSuccessStatusCode) return false;
+                if (!_estBasalt) return true;
+                // Basalt répond HTTP 200 dès le démarrage Python avec {"loaded": false, "loading": true}
+                // pendant les ~70-80 s de chargement des poids : n'annoncer prêt qu'une fois loaded == true.
+                var body = await resp.Content.ReadAsStringAsync();
+                using var doc = System.Text.Json.JsonDocument.Parse(body);
+                return doc.RootElement.TryGetProperty("loaded", out var loaded) && loaded.GetBoolean();
             }
             catch
             {
                 return false;
             }
+        }
+
+        /// <summary>
+        /// Envoie un micro-appel d'un token juste après le démarrage de Gemma sur la V100 afin
+        /// d'absorber la compilation JIT CUDA (~20 s mesurées sur le tout premier prompt) en fond.
+        /// </summary>
+        private async Task ChaufferPremierAppelAsync()
+        {
+            try
+            {
+                using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(45) };
+                var body = "{\"model\":\"warmup\",\"messages\":[{\"role\":\"user\",\"content\":\"Bonjour.\"}],\"max_tokens\":1,\"temperature\":0,\"chat_template_kwargs\":{\"enable_thinking\":false}}";
+                using var content = new StringContent(body, System.Text.Encoding.UTF8, "application/json");
+                await client.PostAsync($"{BaseUrl}/v1/chat/completions", content).ConfigureAwait(false);
+            }
+            catch { /* chauffe best-effort */ }
         }
 
         /// <summary>Démarre la surveillance du serveur chargé (une seule instance à la fois). Toutes les

@@ -176,8 +176,16 @@ namespace MedCompanion.Views.Pilotage
             _factory = factory;
 
             _modelesDispo.Clear();
-            foreach (var p in LlamaCppProfiles.All.Where(p => p.IsReady))
-                _modelesDispo.Add(("LlamaCpp", p.Id, p.ShortName + "  ·  cpp"));
+            var profilsActifs = LlamaCppServerManager.ModeBasalt
+                ? new[] { LlamaCppProfiles.Qwen4Basalt, LlamaCppProfiles.Gemma4Qat }
+                : LlamaCppProfiles.All.ToArray();
+            foreach (var p in profilsActifs.Where(p => p.IsReady))
+            {
+                var suffixe = LlamaCppServerManager.ModeBasalt
+                    ? (p.IsBasalt ? "  ·  5060 Ti" : "  ·  V100")
+                    : "  ·  cpp";
+                _modelesDispo.Add(("LlamaCpp", p.Id, p.ShortName + suffixe));
+            }
 
             BuildProfileCards();
 
@@ -202,7 +210,10 @@ namespace MedCompanion.Views.Pilotage
             if (_etapes != null)
                 ProfilesPanel.Children.Add(BuildSchemaEtapes());
 
-            foreach (var profile in LlamaCppProfiles.All)
+            var profilsAffiches = LlamaCppServerManager.ModeBasalt
+                ? new[] { LlamaCppProfiles.Qwen4Basalt, LlamaCppProfiles.Gemma4Qat }
+                : LlamaCppProfiles.All.ToArray();
+            foreach (var profile in profilsAffiches)
                 ProfilesPanel.Children.Add(BuildCard(profile));
         }
 
@@ -219,6 +230,57 @@ namespace MedCompanion.Views.Pilotage
         {
             var stack = new StackPanel();
 
+            if (LlamaCppServerManager.ModeBasalt)
+            {
+                stack.Children.Add(new TextBlock
+                {
+                    Text = "Répartition des moteurs (aucune bascule)",
+                    Foreground = Brushes.White,
+                    FontSize = 15,
+                    FontWeight = FontWeights.SemiBold,
+                    Margin = new Thickness(0, 0, 0, 10)
+                });
+
+                void AjouterLigneRole(Color couleur, string titre, string detail)
+                {
+                    var ligne = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6) };
+                    ligne.Children.Add(new System.Windows.Shapes.Ellipse
+                    {
+                        Width = 9, Height = 9, Fill = new SolidColorBrush(couleur),
+                        VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0)
+                    });
+                    ligne.Children.Add(new TextBlock
+                    {
+                        Text = titre, Foreground = Brushes.White, FontSize = 12, FontWeight = FontWeights.SemiBold,
+                        VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0)
+                    });
+                    ligne.Children.Add(new TextBlock
+                    {
+                        Text = detail, Foreground = new SolidColorBrush(Color.FromRgb(0xAA, 0xAA, 0xAA)),
+                        FontSize = 11, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center
+                    });
+                    stack.Children.Add(ligne);
+                }
+
+                AjouterLigneRole(Color.FromRgb(0xE6, 0x7E, 0x22),
+                    "5060 Ti · Qwen4 35B (Basalt)",
+                    "— Consultations, extractions, synthèses, restitutions, courriers et vision native.");
+                AjouterLigneRole(Color.FromRgb(0x35, 0x98, 0xDB),
+                    "V100 · Gemma 4 12B + Kyutai FP16",
+                    "— Élise (secrétaire + voix) et futur Interne en écoute permanente.");
+
+                return new Border
+                {
+                    Background      = new SolidColorBrush(Color.FromRgb(0x2D, 0x2D, 0x2D)),
+                    BorderBrush     = new SolidColorBrush(Color.FromRgb(0x3D, 0x3D, 0x3D)),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius    = new CornerRadius(6),
+                    Padding         = new Thickness(18, 14, 18, 14),
+                    Margin          = new Thickness(0, 0, 0, 16),
+                    Child           = stack
+                };
+            }
+
             stack.Children.Add(new TextBlock
             {
                 Text = "Affectation par étape",
@@ -228,8 +290,13 @@ namespace MedCompanion.Views.Pilotage
             });
             stack.Children.Add(new TextBlock
             {
-                Text = "Le modèle bascule tout seul avant chaque étape. Chaque changement relance le serveur (~8 s) : "
-                     + "regrouper les étapes sur un même modèle évite l'attente.",
+                Text = LlamaCppServerManager.ModeBasalt
+                    ? "Les deux cartes restent chargées en permanence (aucune bascule, 0 s d'attente) : "
+                      + "Qwen4 35B sur la 5060 Ti (rédaction, raisonnement, vision) et Gemma 4 12B sur la V100 (Élise et futur Interne)."
+                    : LlamaCppServerManager.DeuxServeurs
+                        ? "Les deux cartes restent chargées en permanence : aucune bascule ni temps d'attente entre Gemma et Qwen."
+                        : "Le modèle bascule tout seul avant chaque étape. Chaque changement relance le serveur (~8 s) : "
+                          + "regrouper les étapes sur un même modèle évite l'attente.",
                 Foreground = new SolidColorBrush(Color.FromRgb(0x88, 0x88, 0x88)),
                 FontSize = 11,
                 TextWrapping = TextWrapping.Wrap,
@@ -239,12 +306,14 @@ namespace MedCompanion.Views.Pilotage
 
             var actif = new CheckBox
             {
-                Content = "Bascule automatique",
+                Content = LlamaCppServerManager.DeuxServeurs ? "Routage automatique par étape" : "Bascule automatique",
                 IsChecked = _etapes!.Actif,
                 Foreground = Brushes.White,
                 FontSize = 12,
                 Margin = new Thickness(0, 0, 0, 14),
-                ToolTip = "Décoché : tout se fait sur le modèle choisi dans l'en-tête, aucune bascule."
+                ToolTip = LlamaCppServerManager.DeuxServeurs
+                    ? "Décoché : toutes les étapes vont au modèle principal (Qwen4 35B sur la 5060 Ti)."
+                    : "Décoché : tout se fait sur le modèle choisi dans l'en-tête, aucune bascule."
             };
             actif.Checked   += (_, _) => { _etapes.DefinirActif(true);  BuildProfileCards(); };
             actif.Unchecked += (_, _) => { _etapes.DefinirActif(false); BuildProfileCards(); };
@@ -291,10 +360,12 @@ namespace MedCompanion.Views.Pilotage
             });
             enTete.Children.Add(new TextBlock
             {
-                Text = bascules == 0
-                    ? "   ·   aucune bascule"
-                    : $"   ·   {bascules} bascule(s) · ~{_etapes.SecondesEstimees(phase)} s d'attente",
-                Foreground = bascules > 1
+                Text = LlamaCppServerManager.DeuxServeurs
+                    ? "   ·   0 s d'attente (deux cartes permanentes)"
+                    : bascules == 0
+                        ? "   ·   aucune bascule"
+                        : $"   ·   {bascules} bascule(s) · ~{_etapes.SecondesEstimees(phase)} s d'attente",
+                Foreground = !LlamaCppServerManager.DeuxServeurs && bascules > 1
                     ? new SolidColorBrush(Color.FromRgb(0xF5, 0xB0, 0x41))   // au-delà d'une, ça se voit
                     : new SolidColorBrush(Color.FromRgb(0x88, 0x88, 0x88)),
                 FontSize = 11,
@@ -314,6 +385,7 @@ namespace MedCompanion.Views.Pilotage
         private static Brush CouleurModele(string? model) => model switch
         {
             null      => new SolidColorBrush(Color.FromRgb(0x55, 0x55, 0x55)),
+            "Qwen4-35B-A3B" => new SolidColorBrush(Color.FromRgb(0xE6, 0x7E, 0x22)),
             "Swift-1.5-Qwen3.8-27B" => new SolidColorBrush(Color.FromRgb(0x16, 0xA0, 0x85)),
             "Qwen3.8-27B" => new SolidColorBrush(Color.FromRgb(0xE6, 0x7E, 0x22)),
             _ when model.StartsWith("gemma", StringComparison.OrdinalIgnoreCase)
@@ -378,9 +450,13 @@ namespace MedCompanion.Views.Pilotage
                 combo.SelectedIndex = 0;
                 if (affectation != null)
                 {
+                    var modeleCherche = LlamaCppServerManager.ModeBasalt
+                        && (affectation.Model == LlamaCppProfiles.Qwen.Id || affectation.Model == LlamaCppProfiles.SwiftQwen.Id)
+                        ? LlamaCppProfiles.Qwen4Basalt.Id
+                        : affectation.Model;
                     for (int i = 1; i < combo.Items.Count; i++)
                         if (combo.Items[i] is ComboBoxItem ci && ci.Tag is ValueTuple<string, string> t
-                            && t.Item1 == affectation.Provider && t.Item2 == affectation.Model)
+                            && t.Item1 == affectation.Provider && t.Item2 == modeleCherche)
                         { combo.SelectedIndex = i; break; }
                 }
 

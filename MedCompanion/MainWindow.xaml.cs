@@ -204,15 +204,15 @@ public partial class MainWindow : Window
             Dispatcher.InvokeAsync(() => HandleApiKeyMigration(envKey));
         };
         
-        // Med s'ouvre toujours sur Gemma 4 12B QAT + MTP, quel que soit le dernier modèle utilisé
-        // (décision du 14/09/2026, PLAN_MOTEUR_LLM_LOCAL.md). Posé AVANT l'initialisation : le
-        // modèle mémorisé pilote le chargement d'ouverture (InitializeLLMSystem) et la sélection du
-        // sélecteur, le profil courant tout appel qui précéderait ce chargement. Ne régler que l'un des
-        // deux laissait l'autre charger Qwen.
+        // En mode Basalt (Option B1), Med s'ouvre sur Qwen4-35B (5060 Ti, 150 t/s + vision) et
+        // précharge Gemma 4 sur la V100 (Élise + futur Interne). En mode classique, ouverture sur Gemma.
         if (_settings.LLMProvider == "LlamaCpp")
         {
-            _settings.OllamaModel = Services.LLM.LlamaCppProfiles.Gemma4Qat.Id;
-            Services.LLM.LlamaCppServerManager.CurrentProfile = Services.LLM.LlamaCppProfiles.Gemma4Qat;
+            var profilOuverture = Services.LLM.LlamaCppServerManager.ModeBasalt
+                ? Services.LLM.LlamaCppProfiles.Qwen4Basalt
+                : Services.LLM.LlamaCppProfiles.Gemma4Qat;
+            _settings.OllamaModel = profilOuverture.Id;
+            Services.LLM.LlamaCppServerManager.CurrentProfile = profilOuverture;
         }
 
         // Initialisation asynchrone sécurisée

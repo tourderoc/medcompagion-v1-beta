@@ -49,14 +49,23 @@ namespace MedCompanion.Services.Voice
         public static bool EstGemma(LlamaCppModelProfile? p)
             => p != null && p.Id.StartsWith("gemma", StringComparison.OrdinalIgnoreCase);
 
+        /// <summary>Vrai si la voix est configurée pour tourner en FP16 sur la Tesla V100.</summary>
+        private static bool EstSurV100(AppSettings? s = null)
+        {
+            s ??= AppSettings.Load();
+            return s.VoixKyutaiSurV100 && !string.IsNullOrWhiteSpace(s.LlamaCppV100GpuUuid);
+        }
+
         /// <summary>
         /// La voix tient à côté de ce modèle sur la 5060 Ti : Gemma toujours ; le modèle de vision
         /// (Qwen3-VL) en mode deux serveurs, où son contexte est plafonné à
         /// <see cref="LlamaCppServerManager.ContexteVisionAvecVoix"/> — mesuré le 03/11/2026, voix +
         /// vision en train de lire et de parler à la fois : 15,25 Go sur 16,3.
+        /// Quand la voix vit sur la V100 (<see cref="AppSettings.VoixKyutaiSurV100"/>), elle ne
+        /// partage plus la carte principale et n'est jamais chassée.
         /// </summary>
         public static bool PeutCohabiter(LlamaCppModelProfile? p)
-            => EstGemma(p) || (LlamaCppServerManager.DeuxServeurs && p == LlamaCppProfiles.Qwen3Vl);
+            => EstSurV100() || EstGemma(p) || (LlamaCppServerManager.DeuxServeurs && p == LlamaCppProfiles.Qwen3Vl);
 
         /// <summary>
         /// Le serveur répond, en le démarrant s'il le faut. Faux si la place n'y est pas (moteur sur
@@ -78,8 +87,13 @@ namespace MedCompanion.Services.Voice
             {
                 if (await RepondAsync(ct)) return true;
 
-                var dossier = AppSettings.Load().VoixKyutaiDir;
-                var python = Path.Combine(dossier, "venv", "Scripts", "python.exe");
+                var settings = AppSettings.Load();
+                var dossier = settings.VoixKyutaiDir;
+                var surV100 = EstSurV100(settings);
+                var pythonV100 = Path.Combine(dossier, "venv-v100", "Scripts", "python.exe");
+                var python = (surV100 && File.Exists(pythonV100))
+                    ? pythonV100
+                    : Path.Combine(dossier, "venv", "Scripts", "python.exe");
                 var script = Path.Combine(dossier, "serveur_voix.py");
                 if (!File.Exists(python) || !File.Exists(script))
                 {
@@ -87,10 +101,11 @@ namespace MedCompanion.Services.Voice
                     return false;
                 }
 
+                var args = surV100 ? $"\"{script}\" {Port} --fp16" : $"\"{script}\" {Port}";
                 var psi = new ProcessStartInfo
                 {
                     FileName = python,
-                    Arguments = $"\"{script}\" {Port}",
+                    Arguments = args,
                     WorkingDirectory = dossier,
                     UseShellExecute = false,
                     CreateNoWindow = true,
@@ -101,9 +116,10 @@ namespace MedCompanion.Services.Voice
                 psi.EnvironmentVariables["HF_HUB_OFFLINE"] = "1";        // rien ne sort du poste
                 psi.EnvironmentVariables["NO_TORCH_COMPILE"] = "1";      // Triton absent sous Windows
                 psi.EnvironmentVariables["PYTHONIOENCODING"] = "utf-8";
+                psi.EnvironmentVariables["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID";
 
-                // Même carte que le moteur de langage (la 5060 Ti), désignée par son UUID.
-                var uuid = AppSettings.Load().LlamaCppGpuUuid?.Trim();
+                // V100 en FP16 si configuré, sinon même carte que le moteur de langage (5060 Ti).
+                var uuid = surV100 ? settings.LlamaCppV100GpuUuid?.Trim() : settings.LlamaCppGpuUuid?.Trim();
                 if (!string.IsNullOrWhiteSpace(uuid)) psi.EnvironmentVariables["CUDA_VISIBLE_DEVICES"] = uuid;
 
                 _process = Process.Start(psi);

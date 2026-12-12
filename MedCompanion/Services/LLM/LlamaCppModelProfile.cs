@@ -167,7 +167,10 @@ namespace MedCompanion.Services.LLM
             }
         }
 
-        public bool HasVision => !string.IsNullOrEmpty(MmprojPath);
+        /// <summary>Moteur Basalt (.basalt) : vision dynamique et MTP intégrés dans un seul fichier.</summary>
+        public bool IsBasalt { get; init; }
+
+        public bool HasVision => IsBasalt || !string.IsNullOrEmpty(MmprojPath);
 
         /// <summary>MTP réellement applicable : demandé ET disponible.</summary>
         public bool MtpEffective => MtpEnabled && MtpAvailable;
@@ -221,6 +224,40 @@ namespace MedCompanion.Services.LLM
         /// au lieu de désigner un fichier relatif au lecteur courant.</summary>
         private static string Chemin(string fichier)
             => string.IsNullOrEmpty(ModelsDir) ? "" : $@"{ModelsDir}\{fichier}";
+
+        private static string ResoudreBasaltModelPath()
+        {
+            try
+            {
+                var p = AppSettings.Load().BasaltModelPath;
+                return string.IsNullOrWhiteSpace(p) ? Chemin("Qwen4-35B-A3B-NVFP4.basalt") : p.Trim();
+            }
+            catch
+            {
+                return Chemin("Qwen4-35B-A3B-NVFP4.basalt");
+            }
+        }
+
+        /// <summary>
+        /// Qwen4-35B-A3B (paquet officiel Basalt NVFP4) — servi par Basalt sur la RTX 5060 Ti
+        /// quand <see cref="AppSettings.BasaltActif"/> est vrai (PLAN_QWEN4_BASALT_MED.md).
+        /// Texte, raisonnement, JSON contraint et vision native (--vision dynamic) sans bascule.
+        /// </summary>
+        public static readonly LlamaCppModelProfile Qwen4Basalt = new()
+        {
+            Id                     = "Qwen4-35B-A3B",
+            ShortName              = "Qwen4 35B (Basalt)",
+            DisplayName            = "Qwen4-35B-A3B NVFP4 (Basalt)",
+            ModelPath              = ResoudreBasaltModelPath(),
+            ExpectedSizeBytes      = 45_000_000_000,
+            MaxContextSize         = 131072,
+            DefaultContextSize     = 32768,
+            DefaultDraftTokens     = 8,
+            DefaultReasoningBudget = 800,
+            IsBasalt               = true,
+            HasMtpTensors          = true,
+            SupportsReasoning      = true,
+        };
 
         /// <summary>
         /// Qwen3.8-27B — le raisonnement (synthèses, restitutions, tâches qui demandent de délibérer).
@@ -319,7 +356,7 @@ namespace MedCompanion.Services.LLM
             SupportsReasoning  = false,
         };
 
-        public static readonly IReadOnlyList<LlamaCppModelProfile> All = new[] { SwiftQwen, Qwen, Gemma4Qat, Qwen3Vl };
+        public static readonly IReadOnlyList<LlamaCppModelProfile> All = new[] { Qwen4Basalt, SwiftQwen, Qwen, Gemma4Qat, Qwen3Vl };
 
         static LlamaCppProfiles()
         {
@@ -354,7 +391,7 @@ namespace MedCompanion.Services.LLM
         /// présent et complet.
         /// </summary>
         public static IEnumerable<LlamaCppModelProfile> VisionCapable =>
-            All.Where(p => p.HasVision && p.IsReady && File.Exists(p.MmprojPath!));
+            All.Where(p => p.HasVision && p.IsReady && (p.IsBasalt || File.Exists(p.MmprojPath!)));
 
         private static string _visionProfileId = Gemma4Qat.Id;
 

@@ -39,9 +39,11 @@ namespace MedCompanion.Views.Pilotage
                 if (LlamaCppServerManager.V100 is { } v100) ConstruireLigne(v100);
             }
 
-            ModeServeursText.Text = LlamaCppServerManager.DeuxServeurs
-                ? "Deux serveurs : Gemma et la vision sur la 5060 Ti, Qwen sur la V100 (réglage LlamaCppDeuxServeurs)."
-                : "Un seul serveur : tous les modèles sur la carte principale, un à la fois (réglage LlamaCppDeuxServeurs).";
+            ModeServeursText.Text = LlamaCppServerManager.ModeBasalt
+                ? "Mode Basalt (Option B1) : Qwen4-35B et vision sur la 5060 Ti, Gemma 4 et voix d'Élise sur la V100 (réglage BasaltActif)."
+                : LlamaCppServerManager.DeuxServeurs
+                    ? "Deux serveurs : Gemma et la vision sur la 5060 Ti, Qwen sur la V100 (réglage LlamaCppDeuxServeurs)."
+                    : "Un seul serveur : tous les modèles sur la carte principale, un à la fois (réglage LlamaCppDeuxServeurs).";
 
             foreach (var l in _lignesServeurs) MettreAJour(l);
         }

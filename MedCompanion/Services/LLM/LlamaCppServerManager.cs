@@ -46,23 +46,56 @@ namespace MedCompanion.Services.LLM
         /// <summary>Deux serveurs actifs (voir la description de la classe).</summary>
         public static bool DeuxServeurs => V100 != null;
 
+        /// <summary>Mode Option B1 (PLAN_QWEN4_BASALT_MED.md) : Basalt Qwen4-35B + vision sur la
+        /// 5060 Ti, Gemma 4 + voix Kyutai FP16 sur la V100.</summary>
+        public static bool ModeBasalt { get; }
+
         static LlamaCppServerManager()
         {
             AppSettings? s = null;
             try { s = AppSettings.Load(); } catch { /* réglages illisibles : valeurs par défaut */ }
 
-            var exe = string.IsNullOrWhiteSpace(s?.LlamaCppExePath) ? ExePathParDefaut : s!.LlamaCppExePath.Trim();
-            Principal = new LlamaCppServeur("5060 Ti", exe, s?.LlamaCppGpuUuid ?? "", 8899,
-                                            contexteMax: int.MaxValue, porteLaVoix: true);
+            var basaltActif = s is { BasaltActif: true }
+                              && !string.IsNullOrWhiteSpace(s.BasaltExePath)
+                              && File.Exists(s.BasaltExePath.Trim())
+                              && !string.IsNullOrWhiteSpace(s.BasaltModelPath)
+                              && File.Exists(s.BasaltModelPath.Trim());
 
-            if (s is { LlamaCppDeuxServeurs: true }
-                && !string.IsNullOrWhiteSpace(s.LlamaCppV100GpuUuid)
-                && File.Exists(s.LlamaCppV100ExePath))
+            if (basaltActif)
             {
-                V100 = new LlamaCppServeur("V100", s.LlamaCppV100ExePath.Trim(), s.LlamaCppV100GpuUuid,
-                                           s.LlamaCppV100Port > 0 ? s.LlamaCppV100Port : 8898,
-                                           contexteMax: s.LlamaCppV100Contexte > 0 ? s.LlamaCppV100Contexte : 24576,
-                                           porteLaVoix: false);
+                ModeBasalt = true;
+                Principal = new LlamaCppServeur("5060 Ti", s!.BasaltExePath.Trim(), s.LlamaCppGpuUuid ?? "", 8899,
+                                                contexteMax: s.BasaltContexte > 0 ? s.BasaltContexte : 32768,
+                                                porteLaVoix: false,
+                                                estBasalt: true,
+                                                maxRunning: Math.Max(1, s.BasaltMaxRunning));
+
+                if (!string.IsNullOrWhiteSpace(s.LlamaCppV100GpuUuid)
+                    && File.Exists(s.LlamaCppV100ExePath))
+                {
+                    V100 = new LlamaCppServeur("V100", s.LlamaCppV100ExePath.Trim(), s.LlamaCppV100GpuUuid,
+                                               s.LlamaCppV100Port > 0 ? s.LlamaCppV100Port : 8898,
+                                               contexteMax: 32768,
+                                               porteLaVoix: false,
+                                               estBasalt: false,
+                                               chauffePremierAppel: true);
+                }
+            }
+            else
+            {
+                var exe = string.IsNullOrWhiteSpace(s?.LlamaCppExePath) ? ExePathParDefaut : s!.LlamaCppExePath.Trim();
+                Principal = new LlamaCppServeur("5060 Ti", exe, s?.LlamaCppGpuUuid ?? "", 8899,
+                                                contexteMax: int.MaxValue, porteLaVoix: true);
+
+                if (s is { LlamaCppDeuxServeurs: true }
+                    && !string.IsNullOrWhiteSpace(s.LlamaCppV100GpuUuid)
+                    && File.Exists(s.LlamaCppV100ExePath))
+                {
+                    V100 = new LlamaCppServeur("V100", s.LlamaCppV100ExePath.Trim(), s.LlamaCppV100GpuUuid,
+                                               s.LlamaCppV100Port > 0 ? s.LlamaCppV100Port : 8898,
+                                               contexteMax: s.LlamaCppV100Contexte > 0 ? s.LlamaCppV100Contexte : 24576,
+                                               porteLaVoix: false);
+                }
             }
 
             Principal.EtatChange += RelayerEtat;
@@ -71,21 +104,31 @@ namespace MedCompanion.Services.LLM
 
         // ── Aiguillage ─────────────────────────────────────────────────────────
 
-        /// <summary>Les modèles qui vont sur la V100 : la famille Qwen 27B. Qwen3-VL (vision) et Gemma
-        /// restent sur la carte principale.</summary>
+        /// <summary>En mode classique : Qwen 27B va sur la V100, Gemma/vision sur la 5060 Ti.
+        /// En mode Basalt (Option B1) : les rôles s'inversent — Qwen 4 et vision sur la 5060 Ti
+        /// (Basalt), Gemma 4 (Élise + Interne) sur la V100.</summary>
         public static bool VaSurV100(LlamaCppModelProfile profil)
-            => profil == LlamaCppProfiles.Qwen || profil == LlamaCppProfiles.SwiftQwen;
+            => ModeBasalt
+                ? profil == LlamaCppProfiles.Gemma4Qat
+                : (profil == LlamaCppProfiles.Qwen || profil == LlamaCppProfiles.SwiftQwen);
 
         /// <summary>Le serveur qui sert ce modèle.</summary>
         public static LlamaCppServeur ServeurPour(LlamaCppModelProfile profil)
             => V100 != null && VaSurV100(profil) ? V100 : Principal;
 
+        /// <summary>Profil réellement chargé sur un serveur donné : Basalt porte toujours Qwen4-35B.</summary>
+        private static LlamaCppModelProfile ProfilEffectif(LlamaCppServeur serveur, LlamaCppModelProfile demande)
+            => serveur.EstBasalt ? LlamaCppProfiles.Qwen4Basalt : demande;
+
         /// <summary>Le modèle texte qu'une carte doit porter quand elle n'a rien de plus urgent : le
-        /// modèle sélectionné s'il vit sur elle, sinon son modèle habituel (Gemma / Qwen).</summary>
+        /// modèle sélectionné s'il vit sur elle, sinon son modèle habituel.</summary>
         public static LlamaCppModelProfile ProfilTexteDe(LlamaCppServeur serveur)
-            => ReferenceEquals(ServeurPour(CurrentProfile), serveur)
-                ? CurrentProfile
-                : ReferenceEquals(serveur, V100) ? LlamaCppProfiles.Qwen : LlamaCppProfiles.Gemma4Qat;
+        {
+            if (serveur.EstBasalt) return LlamaCppProfiles.Qwen4Basalt;
+            if (ReferenceEquals(ServeurPour(CurrentProfile), serveur)) return CurrentProfile;
+            if (ModeBasalt) return LlamaCppProfiles.Gemma4Qat;
+            return ReferenceEquals(serveur, V100) ? LlamaCppProfiles.Qwen : LlamaCppProfiles.Gemma4Qat;
+        }
 
         /// <summary>Le serveur du modèle texte sélectionné.</summary>
         private static LlamaCppServeur ServeurTexte => ServeurPour(CurrentProfile);
@@ -140,10 +183,17 @@ namespace MedCompanion.Services.LLM
         /// <param name="forVision">true pour une requête image : le modèle de vision, toujours sur la
         /// carte principale. Vision et MTP s'excluent, d'où un redémarrage à chaque changement d'usage.</param>
         public static Task<(bool success, string message)> EnsureRunningAsync(bool forVision = false)
-            => forVision
-                ? Principal.EnsureRunningAsync(LlamaCppProfiles.VisionProfile, true, ReasoningEnabled,
-                                               DeuxServeurs ? ContexteVisionAvecVoix : int.MaxValue)
-                : ServeurTexte.EnsureRunningAsync(CurrentProfile, false, ReasoningEnabled);
+        {
+            if (forVision)
+            {
+                if (ModeBasalt)
+                    return Principal.EnsureRunningAsync(LlamaCppProfiles.Qwen4Basalt, false, ReasoningEnabled);
+                return Principal.EnsureRunningAsync(LlamaCppProfiles.VisionProfile, true, ReasoningEnabled,
+                                                    DeuxServeurs ? ContexteVisionAvecVoix : int.MaxValue);
+            }
+            var cible = ServeurTexte;
+            return cible.EnsureRunningAsync(ProfilEffectif(cible, CurrentProfile), false, ReasoningEnabled);
+        }
 
         /// <summary>Le serveur retenu pour UNE demande de texte. <see cref="Repli"/> : Gemma n'était pas
         /// là et Qwen (V100) répond à sa place — sans réflexion, pour des réponses courtes.</summary>
@@ -165,6 +215,27 @@ namespace MedCompanion.Services.LLM
         public static async Task<(bool success, string message, RouteTexte route)> PreparerTexteAsync()
         {
             var cible = ServeurTexte;
+
+            if (ModeBasalt)
+            {
+                // En mode Option B1 : Gemma vit sur la V100, Qwen 4 sur la 5060 Ti (Principal).
+                // Si Gemma (V100) n'est pas prêt alors que Qwen 4 (5060 Ti) l'est, repli immédiat
+                // vers Qwen 4 sans réflexion (Élise ne patiente pas).
+                if (V100 is { } v100B && ReferenceEquals(cible, v100B))
+                {
+                    var gemmaAbsent = v100B.Etat is EtatMoteurLlm.Chargement or EtatMoteurLlm.Arrete or EtatMoteurLlm.Erreur;
+                    var qwen4Libre  = Principal.Etat == EtatMoteurLlm.Pret && Principal.RunningProfile != null;
+                    if (gemmaAbsent && qwen4Libre)
+                    {
+                        if (v100B.Etat is EtatMoteurLlm.Arrete or EtatMoteurLlm.Erreur)
+                            _ = v100B.EnsureRunningAsync(LlamaCppProfiles.Gemma4Qat, false, ReasoningEnabled);
+                        System.Diagnostics.Debug.WriteLine($"[LLM] Repli sur Qwen4 (5060 Ti) : V100 {v100B.Etat}.");
+                        return (true, "Repli sur Qwen4 (5060 Ti).", new RouteTexte(Principal, true));
+                    }
+                }
+                var (okB, msgB) = await cible.EnsureRunningAsync(ProfilEffectif(cible, CurrentProfile), false, ReasoningEnabled);
+                return (okB, msgB, new RouteTexte(cible, false));
+            }
 
             if (V100 is { } v100 && ReferenceEquals(cible, Principal))
             {
@@ -213,6 +284,13 @@ namespace MedCompanion.Services.LLM
         public static async Task<(bool success, string message)> PrechargerAutreServeurAsync()
         {
             if (V100 == null) return (true, "Un seul serveur.");
+
+            if (ModeBasalt)
+            {
+                return ServeurTexte == V100
+                    ? await Principal.EnsureRunningAsync(LlamaCppProfiles.Qwen4Basalt, false, ReasoningEnabled)
+                    : await V100.EnsureRunningAsync(LlamaCppProfiles.Gemma4Qat, false, ReasoningEnabled);
+            }
 
             return ServeurTexte == V100
                 ? await Principal.EnsureRunningAsync(LlamaCppProfiles.Gemma4Qat, false, ReasoningEnabled)
@@ -296,7 +374,7 @@ namespace MedCompanion.Services.LLM
 
         private static void ProgrammerRetourTexte()
         {
-            if (V100 == null) return;   // un seul serveur : le prochain appel texte s'en charge, comme avant
+            if (ModeBasalt || V100 == null) return;   // Basalt : pas de bascule vision ; un seul serveur : prochain appel texte
             var minuterie = new Timer(_ => _ = RendreCartePrincipaleAuTexteAsync(), null, DelaiRetourTexte, Timeout.InfiniteTimeSpan);
             Interlocked.Exchange(ref _minuterieRetourTexte, minuterie)?.Dispose();
         }

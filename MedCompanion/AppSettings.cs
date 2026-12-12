@@ -207,8 +207,35 @@ namespace MedCompanion
         public int LlamaCppV100Port { get; set; } = 8898;
 
         /// <summary>Plafond du contexte sur la V100 : Qwen avec MTP en 32 768 y manque de mémoire,
-        /// 24 576 tient (mesuré le 01/11/2026).</summary>
+        /// 24 576 tient (mesuré le 01/11/2026). En mode Basalt (Option B1), la V100 porte Gemma 4 12B
+        /// à 32 768 de contexte.</summary>
         public int LlamaCppV100Contexte { get; set; } = 24576;
+
+        // ── Mode Basalt / Qwen4-35B-A3B (PLAN_QWEN4_BASALT_MED.md, 12/12/2026) ──
+        /// <summary>
+        /// Active l'architecture Option B1 : Qwen4-35B-A3B (texte, raisonnement et vision native)
+        /// sur la 5060 Ti via Basalt, et Gemma 4 12B + MTP sur la V100.
+        /// Faux par défaut = BOUTON DE SECOURS qui ramène Med intégralement sur llama.cpp.
+        /// </summary>
+        public bool BasaltActif { get; set; } = false;
+
+        /// <summary>Exécutable Basalt (CUDA 13, Blackwell sm_120).</summary>
+        public string BasaltExePath { get; set; } = @"N:\basalt\bin\basalt.exe";
+
+        /// <summary>Paquet .basalt de Qwen4-35B-A3B (sur NVMe pour la table n-gram).</summary>
+        public string BasaltModelPath { get; set; } = @"N:\llm\Qwen4-35B-A3B-NVFP4.basalt";
+
+        /// <summary>Contexte maximal alloué à Qwen4 sous Basalt (32 768 mesuré à 0,5 Go de KV int8).</summary>
+        public int BasaltContexte { get; set; } = 32768;
+
+        /// <summary>Requêtes simultanées sur Basalt (1 en Option B1 où Gemma sert Élise sur la V100).</summary>
+        public int BasaltMaxRunning { get; set; } = 1;
+
+        /// <summary>
+        /// Fait tourner la voix d'Élise (Kyutai TTS 1.6B) en FP16 sur la Tesla V100 via venv-v100
+        /// (PyTorch cu124, 4,74 Go VRAM, 0,78 s TTFA). Faux = ancien comportement sur la 5060 Ti.
+        /// </summary>
+        public bool VoixKyutaiSurV100 { get; set; } = false;
 
         // Configuration Handy (transcription vocale)
         public string HandyHotkey { get; set; } = "Ctrl+Space";

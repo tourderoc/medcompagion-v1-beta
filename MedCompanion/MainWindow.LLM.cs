@@ -23,6 +23,12 @@ public partial class MainWindow : Window
             AfficherEtatMoteur();
             DemarrerSurveillanceCartes();
 
+            // En mode Basalt (un seul modèle principal sur 5060 Ti + Gemma dédié V100), le sélecteur
+            // de modèle de l'en-tête prête à confusion : on le masque tout en gardant les pastilles
+            // GPU, le voyant d'état et le compteur de débit (t/s).
+            if (LlamaCppServerManager.ModeBasalt)
+                LLMModelCombo.Visibility = Visibility.Collapsed;
+
             // Garde l'autre modèle prêt dans le cache Windows (étape 7 du plan moteur).
             LlamaCppPrelecture.Demarrer();
 

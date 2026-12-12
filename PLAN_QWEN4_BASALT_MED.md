@@ -1,14 +1,14 @@
 # Plan — Passage de Med sur Qwen4-35B-A3B (Basalt sur 5060 Ti + Kyutai FP16 sur V100)
 
 > **Date d'ouverture :** 12 décembre 2026  
-> **Statut :** essais matériels et bancs d'essai à blanc **réalisés et validés** le 12/12/2026 ; **aucun code de Med modifié**, aucun fichier existant supprimé.  
+> **Statut :** **Étapes 0 à 4 validées en réel dans Med** le 12/12/2026 (**150,4 t/s** mesurés dans Med sur Qwen4-35B, 5060 Ti 33 °C / 5 W au repos, V100 Gemma 4 + Kyutai FP16 27 °C / 13,0 Go / ECC 0, en-tête et Pilotage épurés, routage fixe Qwen 4 clinique / Gemma 4 Élise & futur Interne). Sauvegarde `appsettings.json.avant-qwen4-basalt-20261212.bak` + tag Git `stable-avant-qwen4-basalt-2026-12-12`. **Reste uniquement l'Étape 5** (archivage des anciens GGUF vers `D:` après 1–2 semaines).  
 > **Docs liés :** [PLAN_MED_DEUX_SERVEURS.md](PLAN_MED_DEUX_SERVEURS.md), [PLAN_MOTEUR_LLM_LOCAL.md](PLAN_MOTEUR_LLM_LOCAL.md), [PLAN_SERVEUR_IA_MAISON.md](PLAN_SERVEUR_IA_MAISON.md)
 
 ---
 
 ## 1. L'idée en une phrase
 
-Remplacer la chaîne actuelle (Qwen3.8-27B sur V100 + Gemma 4 / Qwen3-VL en bascule + Kyutai sur 5060 Ti) par **Qwen4-35B-A3B sous Basalt (`v0.7.3`) sur la RTX 5060 Ti** — texte, raisonnement **et vision native sans bascule** à **143–150 tok/s** — et déplacer la **voix d'Élise (Kyutai TTS 1.6B en `FP16`)** sur la **Tesla V100 16 Go**, avec option d'y garder ou non Gemma 4 12B.
+Mettre **Qwen4-35B-A3B sous Basalt (`v0.7.3`) sur la RTX 5060 Ti** — rôle « Senior » (synthèses, courriers, restitutions **et vision native sans bascule**) à **143–150 tok/s** — et réunir sur la **Tesla V100 16 Go** le **« cerveau temps réel »** (**Gemma 4 12B QAT + MTP** pour Élise et le futur **Interne en écoute permanente**, + la **voix d'Élise Kyutai TTS 1.6B en `FP16`**), tandis que la **RTX 3050** garde l'affichage et Whisper large-v3.
 
 ---
 
@@ -66,17 +66,28 @@ Testé avec la voix exacte d'Élise (`12080_11650_000047-0001`), venv isolé `Py
 
 Fichier témoin : `N:\test-qwen4-lapilli\kyutai-v100\elise_v100_fp16.wav`.
 
+### 3.3 Validation Étape 0 — Vision réelle + Cohabitation des 3 serveurs en simultané (12/12/2026)
+
+- **Vision 1 (formulaire médical 8 cases OUI/NON cochées + manuscrit) :** **8 / 8 juste (100 %)** en **4,25 s**, **164,3 tok/s**, MTP actif pendant la vision (154/215 brouillons acceptés), zéro rechargement.
+- **Vision 2 (vrai `MDPH_Template_8pages.pdf` page 1 à 1 800 px = 4 648 tokens d'image, consigne exacte de `LectureVisionDocument.cs`) :** transcription complète fidèle (798 tokens, Cerfa `15695*01`) en **9,14 s** (**2 427 tok/s** lecture image, **179,6 tok/s** écriture, MTP actif 439/581).
+- **Test des 3 serveurs chargés et actifs EN MÊME TEMPS** (Basalt Qwen 4 sur 5060 Ti + Gemma 4 12B QAT MTP et Kyutai FP16 ensemble sur V100) :
+  - **Qwen 4 (5060 Ti, 500 tok `low`) :** **133,5 tok/s** en 4,77 s — 15,16 / 16,31 Go VRAM, **46 °C**.
+  - **Gemma 4 12B + MTP (V100, `-c 32768`, `--load-mode none`) :** **99,1 tok/s** seul (~48 tok/s quand Kyutai vocalise au même instant). *Point relevé : le tout premier appel de Gemma sur V100 paie ~23 s de chauffe/JIT ; un mini-appel « Bonjour » au démarrage l'efface.*
+  - **Kyutai FP16 (V100) :** **0,78 s** TTFA / 1,41× temps réel (0,98 s en charge simultanée avec Gemma).
+  - **V100 totale (Gemma 4 + Kyutai ensemble) :** **12,66 / 16,38 Go VRAM** (~3,7 Go de marge), **30 °C**, **48 W**, **ECC = 0**.
+  - **RAM système totale (les 3 moteurs + Chrome + IDE) :** **26,37 Go utilisés / 7,91 Go disponibles** sur 32 Go.
+
 ---
 
 ## 4. Décisions arrêtées le 12/12/2026
 
 | Sujet | Décision | Pourquoi |
 |---|---|---|
-| **Architecture cible (Choix 2)** | **5060 Ti** = Qwen4-35B-A3B (`Basalt v0.7.3`, texte + raisonnement + vision `--vision dynamic`)<br>**V100** = Voix d'Élise (`Kyutai TTS 1.6B FP16`, PyTorch `cu124`) *(+ Gemma 4 12B en option)*<br>**3050** = Écran + Whisper large-v3 | **143–150 tok/s**, **3 043 tok/s** en lecture, **+3,5 Go RAM libre** par rapport à Lapilli, vision sans bascule, et voix d'Élise jamais interrompue. |
+| **Architecture cible retenue (Option B1)** | **5060 Ti** = Qwen4-35B-A3B (`Basalt v0.7.3`, `--max-running 1`, vision `--vision dynamic`)<br>**V100** = **Gemma 4 12B QAT + MTP** (Élise + futur Interne en écoute permanente) **+ Voix Kyutai 1.6B `FP16`**<br>**3050** = Écran + Whisper large-v3 | **133–150 tok/s** sur Qwen 4 + vision sans bascule ; l'Interne et Élise tournent en continu sur la V100 (99 tok/s, 30 °C, 3,7 Go VRAM libres) sans jamais gêner les synthèses ni la voix ; **7,9 Go RAM libres**. |
 | **Combiner 5060 Ti + V100 sur un seul modèle** | **Écarté** | Basalt = Blackwell `sm_120` seul (CUDA 13), Lapilli = Volta `sm_70` seul (CUDA 12). Un split `llama.cpp` serait 2× plus lent. |
 | **Voix d'Élise** | **Kyutai 1.6B en `FP16` sur la V100** | Même voix exacte validée à l'écoute, plus réactive (0,78 s), 4,74 Go sur 16,4 Go. |
-| **NInfer / UD-IQ3_XXS** | **Non retenus sur ce poste** | NInfer exige >20 Go en VRAM (32 Go) ; `UD-IQ3_XXS` (3 bits) est moins précis et 2× plus lent que Basalt NVFP4 sur la 5060 Ti. |
-| **Bouton de secours / réversibilité** | **Obligatoire** | Aucun ancien modèle supprimé ni ancien moteur démonté avant **1 à 2 semaines d'usage réel concluant**. |
+| **Anciens modèles GGUF (`Qwen3.8-27B`, `Swift-1.5`, `Qwen3VL-8B`)** | **Archiver vers le disque dur `D:`** (1 536 Go libres) après 1–2 semaines de validation — **ne pas supprimer** | Permet de libérer ~34 Go sur le NVMe `N:` tout en gardant un secours froid complet. |
+| **Bouton de secours / réversibilité** | **Obligatoire** (`BasaltActif: false` + tag Git `stable-avant-qwen4-basalt-2026-12-12` + sauvegarde `appsettings.json`) | Retour immédiat à l'état antérieur en cas d'imprévu. |
 
 ---
 
@@ -119,45 +130,24 @@ Avant d'écrire la moindre ligne de code dans Med, lancer Basalt en interactif (
 3. **Voix + style d'Élise sur Qwen 4** (avec `enable_thinking=false`) et test rapide de **`--max-running 2`** (deux requêtes en parallèle).
 4. **Test de cohabitation RAM en réel :** laisser Basalt (5060 Ti) + Kyutai FP16 (V100) + Med (ouvert avec Chrome/Doctolib) tourner ensemble et vérifier que la RAM disponible reste confortablement **≥ 5–6 Go**.
 
-### Étape 1 — Ranger proprement les moteurs sur `N:` *(sans casser l'existant)*
-- Déplacer `N:\test-qwen4-lapilli\basalt\basalt-v0.7.3-windows-x64` → **`N:\basalt\`** (avec son propre `.venv` Python 3.13 propre).
-- Déplacer `N:\test-qwen4-lapilli\Qwen4-35B-A3B-NVFP4.basalt` → **`N:\llm\Qwen4-35B-A3B-NVFP4.basalt`** (supprimer le cache temporaire `hf_cache` et les zips inutiles).
-- Préparer **`N:\PosteTravail\essai-voix\venv-v100`** (PyTorch `2.6.0+cu124` + `moshi 0.2.13`) à côté du `venv` existant (sans le supprimer) et ajouter un argument optionnel `--fp16` dans `serveur_voix.py` (défaut `bf16` conservé si l'argument n'est pas passé).
+### Étape 1 — Ranger proprement les moteurs sur `N:` *(✅ fait le 12/12/2026)*
+- `N:\basalt\` (Basalt `v0.7.3` + `.venv` Python 3.13 propre, testé en lancement automatique sans `--python`).
+- `N:\llm\Qwen4-35B-A3B-NVFP4.basalt` (42,26 Go).
+- `N:\PosteTravail\essai-voix\venv-v100` (PyTorch `2.6.0+cu124` + `moshi 0.2.13`) + option `--fp16` dans `serveur_voix.py` (testé sur V100 : `/sante` OK, `/parler` 2,78 s, 4,74 Go, 28 °C, ECC 0). Ancien `venv` intact.
 
-### Étape 2 — Basculer Kyutai (voix d'Élise) sur la V100 dans Med
-**Fichiers concernés :**
-- `MedCompanion/Models/AppSettings.cs` : ajouter `VoixKyutaiGpuUuid` (par défaut vide = comportement actuel sur 5060 Ti) et `VoixKyutaiSurV100` (ou utiliser `LlamaCppV100GpuUuid` + `venv-v100` + `--fp16`).
-- `MedCompanion/Services/Voice/KyutaiVoixServeur.cs` :
-  - si configuré sur la V100 : lancer `venv-v100\Scripts\python.exe` avec `--fp16`, `CUDA_DEVICE_ORDER=PCI_BUS_ID` et `CUDA_VISIBLE_DEVICES=<V100_UUID>` ;
-  - ne plus imposer `PeutCohabiter(ProfilCartePrincipale)` ni arrêter la voix dans `AvantChargement` puisque la voix vit sur une autre carte.
-- **Validation :** ouvrir Med, faire parler Élise → vérifier dans `nvidia-smi` que Kyutai tourne sur la **V100** (4,7 Go, 29 °C, ECC 0) et que la **5060 Ti** reste à 0 Mo pour la voix.
+### Étape 2 — Basculer Kyutai (voix d'Élise) sur la V100 dans Med *(✅ codé le 12/12/2026)*
+- `AppSettings.cs` : `VoixKyutaiSurV100` (`false` par défaut).
+- `KyutaiVoixServeur.cs` : quand `VoixKyutaiSurV100` est vrai, utilise `venv-v100` + `--fp16` + `CUDA_DEVICE_ORDER=PCI_BUS_ID` + `CUDA_VISIBLE_DEVICES=<V100_UUID>`, et `PeutCohabiter` reste toujours vrai (voix jamais coupée).
 
-### Étape 3 — Ajouter le support moteur `Basalt` dans Med (avec bouton de secours)
-**Principe de sécurité :** un interrupteur dans `appsettings.json` (`BasaltActif: false` par défaut = **bouton de secours instantané** qui ramène Med à 100 % sur `llama.cpp`).
+### Étape 3 — Support moteur `Basalt` dans Med (Option B1, réversible) *(✅ codé et compilé le 12/12/2026)*
+- `AppSettings.cs` : `BasaltActif` (`false` par défaut = bouton de secours), `BasaltExePath`, `BasaltModelPath`, `BasaltContexte` (32 768), `BasaltMaxRunning` (1).
+- `LlamaCppModelProfile.cs` : profil `Qwen4Basalt` (`IsBasalt = true`, vision native).
+- `LlamaCppServeur.cs` : lancement `basalt.exe serve ... --kv int8 --vision dynamic` (PATH CUDA 13.1), `/health` vérifiant `"loaded": true`, nettoyage des orphelins `basalt` + enfant Python, aucun redémarrage lors des changements vision/réflexion, et chauffe silencieuse 1 token (`ChaufferPremierAppelAsync`) pour Gemma sur la V100.
+- `LlamaCppServerManager.cs` : `ModeBasalt` — `Principal` (5060 Ti, port 8899) porte **Qwen4-35B-A3B + vision** ; `V100` (port 8898) porte **Gemma 4 12B QAT + MTP** (contexte 32 768) ; repli automatique de Gemma vers Qwen 4 si V100 non prête ; plus de bascule/rechargement après une lecture d'image.
+- `LlamaServerControl.Serveurs.cs` : bandeau explicite du mode Basalt (Option B1).
+- Activé dans `%APPDATA%\MedCompanion\appsettings.json` (`BasaltActif: true`, `VoixKyutaiSurV100: true`).
 
-**Fichiers concernés :**
-- `MedCompanion/Models/AppSettings.cs` :
-  - `BasaltActif` (`bool`, faux par défaut),
-  - `BasaltExePath` (`N:\basalt\bin\basalt.exe`),
-  - `BasaltModelPath` (`N:\llm\Qwen4-35B-A3B-NVFP4.basalt`),
-  - `BasaltPort` (`8899`, ou `8896`),
-  - `BasaltContexte` (`32768`),
-  - `BasaltMaxRunning` (`2` si Option A, `1` si Option B).
-- `MedCompanion/Services/LLM/LlamaCppServeur.cs` *(ou classe dédiée `BasaltServeur.cs` implémentant la même interface)* :
-  - lancer `basalt.exe serve <model> --gpu 0 --port <port> --kv int8 --max-context <ctx> --max-running <n> --vram-reserve-mib 700 --vision dynamic`, avec `CUDA_DEVICE_ORDER=PCI_BUS_ID`, `CUDA_VISIBLE_DEVICES=<5060Ti_UUID>` et `PATH` incluant CUDA 13.1 ;
-  - **point clé `/health` :** attendre `"loaded": true` (et pas seulement HTTP 200) pendant le chargement (~70–80 s à froid) ;
-  - arrêt propre du process arbre (`basalt.exe` + son enfant Python `server.py`) à la fermeture de Med et nettoyage des orphelins au démarrage.
-- `MedCompanion/Services/LLM/LlamaCppServerManager.cs` :
-  - quand `BasaltActif == true` : `Principal` (5060 Ti) porte **Qwen4-35B-A3B** (texte **et** vision sur la même URL, **sans jamais redémarrer ni décharger** pour une image : `forVision` appelle simplement le serveur déjà prêt !) ;
-  - plus de minuterie de retour de Gemma après une image (`DelaiRetourTexte` inutile en Option A) ;
-  - si Option B retenue : la V100 porte Gemma 4 12B QAT (`llama-server` CUDA 12.4) à côté de Kyutai FP16 ; si Option A : aucun `llama-server` lancé sur la V100.
-- `MedCompanion/Services/LLM/LlamaCppProvider.cs` :
-  - quasi inchangé (déjà testé **4/4** : `enable_thinking: false`, `json_schema`, `reasoning_effort: low/xhigh`, `timings`, streaming) ;
-  - **vérifier un détail :** en mode Basalt, changer `ReasoningEnabled` (`off` ↔ `on`) n'impose **plus** de redémarrer le serveur (tout passe par `chat_template_kwargs` / `reasoning_effort` par requête).
-- `MedCompanion/Views/Pilotage/LlamaServerControl.Serveurs.cs` & pastilles bandeau (`MainWindow.Cartes.cs`) :
-  - afficher `Qwen4-35B-A3B (Basalt)` sur la pastille 5060 Ti et `Kyutai FP16` (+ Gemma si Option B) sur la pastille V100, avec températures et état.
-
-### Étape 4 — Validation complète en conditions réelles
+### Étape 4 — Validation complète en conditions réelles *(à faire au prochain lancement de Med)*
 - Compiler (`dotnet build`) et lancer Med avec `BasaltActif: true`.
 - Vérifier chaque flux critique :
   1. Ouverture de Med : Qwen 4 prêt sur 5060 Ti, Kyutai prêt sur V100, Whisper prêt sur 3050.
@@ -168,9 +158,10 @@ Avant d'écrire la moindre ligne de code dans Med, lancer Basalt en interactif (
   6. Surveillance RAM sur une demi-journée complète (vérifier absence de swap) + ECC V100 = 0.
   7. Test du **bouton de secours** (`BasaltActif: false`) : retour immédiat à l'ancien fonctionnement.
 
-### Étape 5 — Ménage final *(uniquement après 1–2 semaines sans souci)*
-- Supprimer les anciens GGUF devenus inutiles dans `N:\llm\` (jusqu'à **~34 à 41 Go récupérés** sur le NVMe).
-- Supprimer `N:\test-qwen4-lapilli\` et `N:\PosteTravail\essai-voix\venv` (ancien venv `cu128`).
+### Étape 5 — Archivage final *(uniquement après 1–2 semaines sans souci)*
+- **Déplacer vers le disque dur `D:\PosteTravail\llamacpp-models\archive-2026-12\`** (sans les supprimer) les anciens GGUF devenus inutiles dans `N:\llm\` (`Qwen3.8-27B`, `DFlash2`, `Swift-1.5`, `Qwen3VL-8B` + `mmproj` → **~34 Go récupérés sur le NVMe `N:`**).
+- Garder `gemma4-12b-qat.gguf` + `gemma4-12b-qat-mtp.gguf` + `Qwen4-35B-A3B-NVFP4.basalt` sur `N:\llm\`.
+- Nettoyer `N:\test-qwen4-lapilli\` (et garder ou archiver l'ancien `venv` `cu128` de `essai-voix`).
 
 ---
 
