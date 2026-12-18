@@ -251,7 +251,7 @@ namespace MedCompanion.Services.LLM
             ModelPath              = ResoudreBasaltModelPath(),
             ExpectedSizeBytes      = 45_000_000_000,
             MaxContextSize         = 131072,
-            DefaultContextSize     = 32768,
+            DefaultContextSize     = 65536,
             DefaultDraftTokens     = 8,
             DefaultReasoningBudget = 800,
             IsBasalt               = true,

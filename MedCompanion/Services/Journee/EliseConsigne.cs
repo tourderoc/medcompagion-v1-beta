@@ -49,6 +49,7 @@ namespace MedCompanion.Services.Journee
             sb.AppendLine($"Nous sommes le {maintenant.ToString("dddd d MMMM yyyy", Fr)}.");
             sb.Append(FaitsDuJour(fil, rdvs));
             sb.Append(ResteDuDernierJour());
+            sb.Append(BrouillonsDeSam());
             sb.AppendLine();
             sb.AppendLine("C'est tout ce que tu sais. Pour le reste (âge, traitement, contenu des notes), tu ne l'as pas sous les yeux : dis-le simplement.");
             return sb.ToString();
@@ -183,6 +184,25 @@ namespace MedCompanion.Services.Journee
                 return sb.ToString();
             }
             return "";
+        }
+
+        /// <summary>Brouillons de consultation préparés par Sam en attente de validation.</summary>
+        private static string BrouillonsDeSam()
+        {
+            try
+            {
+                var brouillons = new Sam.SamStockageService().ListerTousBrouillonsEnAttente();
+                if (brouillons.Count == 0) return "";
+                var noms = brouillons.Take(6)
+                    .Select(b => $"{b.PatientNom} ({b.DateSeance:dd/MM})")
+                    .ToList();
+                var suite = brouillons.Count > 6 ? $" et {brouillons.Count - 6} autre(s)" : "";
+                return $"Brouillons de consultation préparés par Sam (l'interne) en attente de validation dans leurs dossiers ({brouillons.Count}) : {string.Join(", ", noms)}{suite}.\n";
+            }
+            catch
+            {
+                return "";
+            }
         }
 
         private static string EtatEnClair(RendezVousDuJour r) => r.Etat switch

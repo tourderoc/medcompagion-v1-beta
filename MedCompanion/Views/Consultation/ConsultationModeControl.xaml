@@ -1253,6 +1253,91 @@
                                 <RowDefinition Height="*"/>
                             </Grid.RowDefinitions>
 
+                            <!-- ══ PROPOSITION DE NOTE DE SUIVI PAR SAM (QWEN 4) — À CONFIRMER ══ -->
+                            <!-- Visible en haut de l'espace consultation (accueil OU suivi), recouvert par les overlays plein écran -->
+                            <Border x:Name="SamPropositionConsultationBorder"
+                                    Grid.Row="0"
+                                    Visibility="Collapsed"
+                                    Background="#FFFBEB"
+                                    BorderBrush="#F59E0B"
+                                    BorderThickness="1.5"
+                                    CornerRadius="8"
+                                    Padding="12,10"
+                                    Margin="0,0,0,10">
+                                <StackPanel>
+                                    <!-- État 1 : génération Qwen 4 en cours (2–4 s) -->
+                                    <StackPanel x:Name="SamPropLoadingPanel" Orientation="Horizontal" Visibility="Collapsed">
+                                        <TextBlock Text="⏳" FontSize="13" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                        <TextBlock Text="Sam rédige la note de suivi avec Qwen 4 (5060 Ti)…"
+                                                   FontSize="12" FontWeight="SemiBold" Foreground="#92400E"
+                                                   VerticalAlignment="Center"/>
+                                    </StackPanel>
+
+                                    <!-- État 2 : note prête à confirmer -->
+                                    <StackPanel x:Name="SamPropReadyPanel" Visibility="Collapsed">
+                                        <Grid Margin="0,0,0,6">
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <TextBlock Text="⚠️ Note de suivi proposée par Sam (Qwen 4) — À CONFIRMER"
+                                                           FontSize="12" FontWeight="Bold" Foreground="#92400E"
+                                                           VerticalAlignment="Center"/>
+                                                <TextBlock x:Name="SamPropDateText" Text=""
+                                                           FontSize="10.5" Foreground="#B45309"
+                                                           Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <TextBlock x:Name="SamPropAvertissementSaisieText"
+                                                   Text="ℹ️ Vous avez déjà une saisie en cours dans le suivi : utilisez « ➕ Compléter ma note » pour ne rien écraser."
+                                                   FontSize="10.5" Foreground="#9A3412" FontStyle="Italic"
+                                                   TextWrapping="Wrap" Margin="0,0,0,6" Visibility="Collapsed"/>
+
+                                        <TextBox x:Name="SamPropTextBox"
+                                                 AcceptsReturn="True"
+                                                 TextWrapping="Wrap"
+                                                 VerticalScrollBarVisibility="Auto"
+                                                 MinHeight="72"
+                                                 MaxHeight="175"
+                                                 FontSize="11.5"
+                                                 Foreground="#1F2937"
+                                                 Background="White"
+                                                 BorderBrush="#FCD34D"
+                                                 BorderThickness="1"
+                                                 Padding="8,6"
+                                                 Margin="0,0,0,8"/>
+
+                                        <WrapPanel Orientation="Horizontal">
+                                            <Button x:Name="SamPropConfirmerBtn"
+                                                    Content="✅ Confirmer et enregistrer"
+                                                    Click="SamPropConfirmerBtn_Click"
+                                                    Cursor="Hand"
+                                                    Padding="12,5" Margin="0,0,8,0"
+                                                    FontSize="11.5" FontWeight="SemiBold"
+                                                    Background="#16A34A" Foreground="White" BorderThickness="0"
+                                                    ToolTip="Valide et enregistre cette note de suivi officiellement dans le dossier patient"/>
+
+                                            <Button x:Name="SamPropOuvrirSuiviBtn"
+                                                    Content="✏️ Modifier dans le suivi"
+                                                    Click="SamPropOuvrirSuiviBtn_Click"
+                                                    Cursor="Hand"
+                                                    Padding="10,5" Margin="0,0,8,0"
+                                                    FontSize="11.5" FontWeight="SemiBold"
+                                                    Background="#0D9488" Foreground="White" BorderThickness="0"
+                                                    ToolTip="Transfère les puces et le verbatim dans l'éditeur Consultation de suivi sans rien écraser"/>
+
+                                            <Button x:Name="SamPropIgnorerBtn"
+                                                    Content="🗑️ Ignorer"
+                                                    Click="SamPropIgnorerBtn_Click"
+                                                    Cursor="Hand"
+                                                    Padding="10,5"
+                                                    FontSize="11"
+                                                    Background="White" Foreground="#991B1B"
+                                                    BorderBrush="#FCA5A5" BorderThickness="1"
+                                                    ToolTip="Supprime cette proposition sans rien enregistrer dans le dossier"/>
+                                        </WrapPanel>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+
                             <!-- MODE SYNTHÈSE GLOBALE : overlay au-dessus du mode normal -->
                             <Grid Grid.Row="0" Grid.RowSpan="2"
                                   Panel.ZIndex="101"
@@ -6729,23 +6814,76 @@
                                 <RowDefinition Height="Auto"/>
                             </Grid.RowDefinitions>
 
-                            <!-- Header Med -->
+                            <!-- Header 4 onglets : Med (inactif), Élise, Sam, Actions -->
                             <Border Grid.Row="0"
                                     Background="#E3F2FD"
                                     CornerRadius="8,8,0,0"
-                                    Padding="12">
+                                    Padding="6,6,6,6">
                                 <Grid>
-                                    <TextBlock Text="Med"
-                                               FontSize="14"
-                                               FontWeight="SemiBold"
-                                               Foreground="#1976D2"
-                                               VerticalAlignment="Center"/>
-                                    <Button Content="−"
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <!-- Med : confrère (inactif pour l'instant) -->
+                                        <Button x:Name="TabMedBtn"
+                                                Content="Med"
+                                                IsEnabled="False"
+                                                Opacity="0.45"
+                                                ToolTip="Med (Confrère) — bientôt disponible"
+                                                FontSize="11" FontWeight="SemiBold"
+                                                Padding="6,3" Margin="0,0,3,0"
+                                                Background="Transparent" Foreground="#1976D2"
+                                                BorderThickness="0"/>
+
+                                        <!-- Élise : secrétariat du jour -->
+                                        <Button x:Name="TabEliseBtn"
+                                                Content="Élise"
+                                                Click="TabEliseBtn_Click"
+                                                ToolTip="Élise — fil du jour, consultations sans note et brouillons Sam"
+                                                FontSize="11" FontWeight="SemiBold"
+                                                Padding="6,3" Margin="0,0,3,0"
+                                                Background="Transparent" Foreground="#1E40AF"
+                                                BorderThickness="0" Cursor="Hand"/>
+
+                                        <!-- Sam : interne silencieux (pastille état + badge anticipations/brouillons) -->
+                                        <Button x:Name="TabSamBtn"
+                                                Click="TabSamBtn_Click"
+                                                ToolTip="Sam — interne silencieux (Whisper direct, notes par tronçons, anticipations)"
+                                                Padding="6,3" Margin="0,0,3,0"
+                                                Background="Transparent" Foreground="#6B21A8"
+                                                BorderThickness="0" Cursor="Hand">
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Ellipse x:Name="SamTabDot" Width="7" Height="7" Fill="#9CA3AF"
+                                                         VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                                <TextBlock Text="Sam" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                                <Border x:Name="SamTabBadge" Background="#7C3AED" CornerRadius="7"
+                                                        Padding="4,0" Margin="4,0,0,0" Visibility="Collapsed">
+                                                    <TextBlock x:Name="SamTabBadgeText" Text="0" FontSize="9.5"
+                                                               FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
+                                                </Border>
+                                            </StackPanel>
+                                        </Button>
+
+                                        <!-- Actions : documents, infographies, courriers, suggestions -->
+                                        <Button x:Name="TabActionsBtn"
+                                                Content="Actions"
+                                                Click="TabActionsBtn_Click"
+                                                ToolTip="Documents, infographies, courriers et suggestions"
+                                                FontSize="11" FontWeight="SemiBold"
+                                                Padding="6,3" Margin="0,0,2,0"
+                                                Background="#FFFFFF" Foreground="#1976D2"
+                                                BorderBrush="#90CAF9" BorderThickness="1" Cursor="Hand"/>
+                                    </WrapPanel>
+
+                                    <Button Grid.Column="1"
+                                            Content="−"
                                             HorizontalAlignment="Right"
                                             Command="{Binding ToggleMedExpandedCommand}"
-                                            ToolTip="Reduire"
-                                            Width="24" Height="24"
-                                            FontSize="16"
+                                            ToolTip="Réduire"
+                                            Width="22" Height="22"
+                                            FontSize="15"
                                             FontWeight="Bold"
                                             Background="Transparent"
                                             BorderThickness="0"
@@ -6754,8 +6892,9 @@
                                 </Grid>
                             </Border>
 
-                            <!-- Mode switches -->
-                            <StackPanel Grid.Row="1"
+                            <!-- Mode switches (uniquement sur l'onglet Actions) -->
+                            <StackPanel x:Name="ActionsModeSwitchesPanel"
+                                        Grid.Row="1"
                                         Orientation="Horizontal"
                                         HorizontalAlignment="Center"
                                         Margin="10">
@@ -6811,6 +6950,160 @@
                                           VerticalScrollBarVisibility="Auto"
                                           Margin="10,0,10,10">
                                 <StackPanel>
+                                    <!-- ═══ ONGLET SAM (3 zones : Whisper direct · Prises de notes · Anticipations) ═══ -->
+                                    <StackPanel x:Name="SamTabPanel" Visibility="Collapsed" Margin="0,8,0,0">
+                                        <!-- Bandeau état & contrôles -->
+                                        <Border Background="#FAF5FF" BorderBrush="#D8B4FE" BorderThickness="1"
+                                                CornerRadius="6" Padding="8" Margin="0,0,0,8">
+                                            <StackPanel>
+                                                <Grid Margin="0,0,0,4">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <Ellipse x:Name="SamStatusDot" Width="8" Height="8" Fill="#9CA3AF" VerticalAlignment="Center"/>
+                                                        <TextBlock x:Name="SamStatusText" Text="🩺 Sam — en veille"
+                                                                   FontWeight="SemiBold" FontSize="11" Foreground="#581C87"
+                                                                   Margin="5,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                                    </StackPanel>
+                                                    <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                                        <Button x:Name="SamFinSeanceBtn" Content="✅ Fin"
+                                                                Click="SamFinSeanceBtn_Click" Cursor="Hand"
+                                                                Padding="6,2" FontSize="10" Margin="0,0,4,0"
+                                                                Background="#EFF6FF" Foreground="#1D4ED8"
+                                                                BorderBrush="#93C5FD" BorderThickness="1"
+                                                                ToolTip="Optionnel : signaler la fin de séance (digère le dernier tronçon et coupe le micro)"/>
+                                                        <Button x:Name="SamToggleBtn" Content="🚫 Couper"
+                                                                Click="SamToggleBtn_Click" Cursor="Hand"
+                                                                Padding="6,2" FontSize="10"
+                                                                Background="White" Foreground="#6B21A8"
+                                                                BorderBrush="#D8B4FE" BorderThickness="1"
+                                                                ToolTip="Couper ou reprendre l'écoute silencieuse de Sam pour cette séance"/>
+                                                    </StackPanel>
+                                                </Grid>
+
+                                                <TextBlock x:Name="SamHoraireRdvText" Text="" FontSize="10" Foreground="#4338CA"
+                                                           Margin="0,0,0,2" Visibility="Collapsed"/>
+                                                <TextBlock x:Name="SamStatsText" Text="" FontSize="9.5" Foreground="#7E22CE"
+                                                           TextWrapping="Wrap" Margin="0,0,0,4" Visibility="Collapsed"/>
+                                                <CheckBox x:Name="SamExcluPatientCheckBox"
+                                                          Content="Ne jamais écouter ce patient"
+                                                          FontSize="10" Foreground="#6B7280"
+                                                          Click="SamExcluPatientCheckBox_Click"/>
+                                            </StackPanel>
+                                        </Border>
+
+                                        <!-- Brouillons de Sam en attente de validation pour ce dossier -->
+                                        <StackPanel x:Name="SamBrouillonsPanel" Margin="0,0,0,8" Visibility="Collapsed"/>
+
+                                        <!-- Zone 1 : Ce que Sam entend (flux Whisper en direct) -->
+                                        <Border Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1"
+                                                CornerRadius="6" Padding="8" Margin="0,0,0,8">
+                                            <StackPanel>
+                                                <TextBlock Text="🎙️ Ce que Sam entend (Whisper en direct)"
+                                                           FontSize="10.5" FontWeight="SemiBold" Foreground="#334155"
+                                                           Margin="0,0,0,4"/>
+                                                <TextBox x:Name="SamWhisperTextBox"
+                                                         Text="En attente de parole…"
+                                                         IsReadOnly="True"
+                                                         TextWrapping="Wrap"
+                                                         AcceptsReturn="True"
+                                                         VerticalScrollBarVisibility="Auto"
+                                                         Height="125"
+                                                         FontSize="10.5"
+                                                         Foreground="#334155"
+                                                         Background="White"
+                                                         BorderBrush="#E2E8F0"
+                                                         BorderThickness="1"
+                                                         Padding="6"/>
+                                            </StackPanel>
+                                        </Border>
+
+                                        <!-- Zone 2 : Prises de notes incrémentales de Sam (tronçons V100) -->
+                                        <Border Background="#FAF5FF" BorderBrush="#D8B4FE" BorderThickness="1"
+                                                CornerRadius="6" Padding="8" Margin="0,0,0,8">
+                                            <StackPanel x:Name="SamPointsPanel">
+                                                <TextBlock Text="📝 Prises de notes de Sam (tronçons V100)"
+                                                           FontSize="10.5" FontWeight="SemiBold" Foreground="#581C87"/>
+                                                <TextBlock x:Name="SamAnalyseStatusText"
+                                                           Text="En attente du premier tronçon (~30 s)…"
+                                                           FontSize="9.5" Foreground="#7E22CE"
+                                                           TextWrapping="Wrap" Margin="0,2,0,5"/>
+                                                <TextBlock x:Name="SamPointsText"
+                                                           Text="Les notes cliniques apparaîtront ici au fil des tronçons."
+                                                           FontSize="10.5" Foreground="#374151"
+                                                           TextWrapping="Wrap" Margin="0,0,0,6"/>
+                                                <Button x:Name="SamCopierPointsBtn" Content="➕ Copier les points pour la note"
+                                                        Click="SamCopierPointsBtn_Click" HorizontalAlignment="Left"
+                                                        Padding="8,4" FontSize="10.5" Cursor="Hand"
+                                                        Background="#7C3AED" Foreground="White" BorderThickness="0"
+                                                        Visibility="Collapsed"/>
+                                            </StackPanel>
+                                        </Border>
+
+                                        <!-- Zone 3 : Anticipations & Propositions -->
+                                        <Border Background="#FFFBEB" BorderBrush="#FCD34D" BorderThickness="1"
+                                                CornerRadius="6" Padding="8" Margin="0,0,0,8">
+                                            <StackPanel>
+                                                <TextBlock Text="⚡ Anticipations &amp; Propositions"
+                                                           FontSize="10.5" FontWeight="SemiBold" Foreground="#92400E"
+                                                           Margin="0,0,0,4"/>
+                                                <TextBlock x:Name="SamAnticipationsVideText"
+                                                           Text="Aucune proposition pour l'instant (attestation, courrier ECG, école, rééducateur, MDPH…)."
+                                                           FontSize="10" Foreground="#A16207" FontStyle="Italic"
+                                                           TextWrapping="Wrap"/>
+                                                <StackPanel x:Name="SamAnticipationsPanel" Margin="0,4,0,0" Visibility="Collapsed"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </StackPanel>
+
+                                    <!-- ═══ ONGLET ÉLISE (Secrétariat du jour) ═══ -->
+                                    <StackPanel x:Name="EliseTabPanel" Visibility="Collapsed" Margin="0,8,0,0">
+                                        <Border Background="#ECFDF5" BorderBrush="#6EE7B7" BorderThickness="1"
+                                                CornerRadius="6" Padding="10" Margin="0,0,0,8">
+                                            <StackPanel>
+                                                <Grid Margin="0,0,0,6">
+                                                    <TextBlock Text="🗂️ Élise — Secrétariat du jour"
+                                                               FontSize="11.5" FontWeight="SemiBold" Foreground="#065F46"
+                                                               VerticalAlignment="Center"/>
+                                                    <Button x:Name="EliseRafraichirBtn" Content="🔄"
+                                                            HorizontalAlignment="Right" Click="EliseRafraichirBtn_Click"
+                                                            ToolTip="Actualiser le fil du jour"
+                                                            Padding="5,1" FontSize="11" Cursor="Hand"
+                                                            Background="White" BorderBrush="#A7F3D0" BorderThickness="1"/>
+                                                </Grid>
+                                                <TextBlock x:Name="EliseProchainText" Text="Chargement de l'agenda…"
+                                                           FontSize="10.5" Foreground="#047857" TextWrapping="Wrap"/>
+                                            </StackPanel>
+                                        </Border>
+
+                                        <Border Background="#FFF7ED" BorderBrush="#FDBA74" BorderThickness="1"
+                                                CornerRadius="6" Padding="10" Margin="0,0,0,8">
+                                            <StackPanel>
+                                                <TextBlock Text="✎ Consultations du jour sans note"
+                                                           FontSize="11" FontWeight="SemiBold" Foreground="#9A3412"
+                                                           Margin="0,0,0,4"/>
+                                                <TextBlock x:Name="EliseSansNoteText" Text="—"
+                                                           FontSize="10.5" Foreground="#7C2D12" TextWrapping="Wrap"/>
+                                            </StackPanel>
+                                        </Border>
+
+                                        <Border Background="#FAF5FF" BorderBrush="#D8B4FE" BorderThickness="1"
+                                                CornerRadius="6" Padding="10" Margin="0,0,0,8">
+                                            <StackPanel>
+                                                <TextBlock Text="📋 Brouillons de Sam en attente"
+                                                           FontSize="11" FontWeight="SemiBold" Foreground="#581C87"
+                                                           Margin="0,0,0,4"/>
+                                                <TextBlock x:Name="EliseBrouillonsSamText" Text="Aucun brouillon en attente."
+                                                           FontSize="10.5" Foreground="#6B21A8" TextWrapping="Wrap"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </StackPanel>
+
+                                    <!-- ═══ ONGLET ACTIONS (Documents · Infographies · Courriers · Suggestions · Checklist) ═══ -->
+                                    <StackPanel x:Name="ActionsTabPanel" Visibility="Visible">
+
                                     <!-- Bloc action globale : Documents du patient -->
                                     <Border Background="#EBF5FB" BorderBrush="#85C1E9" BorderThickness="1"
                                             CornerRadius="6" Padding="10" Margin="0,0,0,12"
@@ -7073,6 +7366,7 @@
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>
+                                    </StackPanel>
 
                                 </StackPanel>
                             </ScrollViewer>

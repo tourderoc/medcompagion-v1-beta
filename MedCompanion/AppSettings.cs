@@ -225,8 +225,8 @@ namespace MedCompanion
         /// <summary>Paquet .basalt de Qwen4-35B-A3B (sur NVMe pour la table n-gram).</summary>
         public string BasaltModelPath { get; set; } = @"N:\llm\Qwen4-35B-A3B-NVFP4.basalt";
 
-        /// <summary>Contexte maximal alloué à Qwen4 sous Basalt (32 768 mesuré à 0,5 Go de KV int8).</summary>
-        public int BasaltContexte { get; set; } = 32768;
+        /// <summary>Contexte maximal alloué à Qwen4 sous Basalt (KV élastique int8 : 0 VRAM au repos, 65 536 sur 64 Go RAM).</summary>
+        public int BasaltContexte { get; set; } = 65536;
 
         /// <summary>Requêtes simultanées sur Basalt (1 en Option B1 où Gemma sert Élise sur la V100).</summary>
         public int BasaltMaxRunning { get; set; } = 1;
@@ -252,6 +252,24 @@ namespace MedCompanion
         public string SmtpPassword { get; set; } = "";  // Mot de passe d'application Gmail
         public string SmtpFromEmail { get; set; } = "parentaile.lassoued@gmail.com";
         public string SmtpFromName { get; set; } = "Parent'aile - Cabinet Dr Lassoued";
+
+        // ── Fermeture automatique du soir par Élise (Services/Systeme/FermetureSoir.cs) ──
+        /// <summary>Élise ferme automatiquement le cabinet le soir : sauvegarde, décharge les GPU
+        /// (V100, 5060 Ti, voix) puis met le PC en veille S3 pure (réveil programmé à 8 h 20).</summary>
+        public bool FermetureSoirActive { get; set; } = true;
+
+        /// <summary>Minutes sans clavier ni souris (inactivité Windows) avant la fermeture auto.</summary>
+        public int FermetureSoirInactiviteMinutes { get; set; } = 30;
+
+        /// <summary>Heure minimale les jours sans consultation à l'agenda (0 = jamais les jours sans RDV).</summary>
+        public int FermetureSoirHeureSansRdv { get; set; } = 20;
+
+        // ── Sam, l'interne silencieux (PLAN_SAM_INTERNE.md, Services/Sam/) ──
+        /// <summary>Active l'écoute silencieuse automatique de Sam à l'ouverture d'un dossier patient en mode Consultation.</summary>
+        public bool SamActif { get; set; } = true;
+
+        /// <summary>Minutes de silence continu avant que Sam ne se mette en pause automatiquement (dossier laissé ouvert).</summary>
+        public int SamPauseSilenceMinutes { get; set; } = 15;
 
         private static readonly string SettingsFilePath = System.IO.Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),

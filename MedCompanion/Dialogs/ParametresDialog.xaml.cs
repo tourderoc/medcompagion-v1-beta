@@ -96,6 +96,9 @@ namespace MedCompanion.Dialogs
             // Charger les paramètres de sauvegarde
             LoadBackupSettings();
 
+            // Charger les paramètres de fermeture du soir (Élise)
+            LoadFermetureSoirSettings();
+
             SettingsSaved = false;
         }
 
@@ -115,6 +118,7 @@ namespace MedCompanion.Dialogs
                 SaveVpsSettings();
                 SaveHandySettings();
                 SaveBackupSettings();
+                SaveFermetureSoirSettings();
 
                 // Ensuite sauvegarder dans le fichier JSON
                 _viewModel.SaveSettings();
@@ -1714,6 +1718,91 @@ namespace MedCompanion.Dialogs
             fenetre.ShowDialog();
 
             AfficherEtatSauvegarde(Models.BackupSettings.Load());
+        }
+
+        // ===== FERMETURE DU SOIR & RÉVEIL (ÉLISE) =====
+
+        private void LoadFermetureSoirSettings()
+        {
+            try
+            {
+                var s = AppSettings.Load();
+                FermetureSoirActiveCheckBox.IsChecked = s.FermetureSoirActive;
+                SelectionnerTagCombo(FermetureSoirInactiviteCombo, s.FermetureSoirInactiviteMinutes, defautIndex: 2);
+                SelectionnerTagCombo(FermetureSoirHeureSansRdvCombo, s.FermetureSoirHeureSansRdv, defautIndex: 2);
+
+                var prochain = Services.Systeme.ReveilMatin.Prochain(DateTime.Now, new Services.Agenda.AgendaService());
+                ReveilMatinEtatTextBlock.Text = prochain.HasValue
+                    ? $"{prochain.Value:dddd d MMMM yyyy à HH'h'mm}"
+                    : "Aucun jour de consultation trouvé dans les 14 prochains jours.";
+
+                FermetureSoirJournalTextBox.Text = Services.Systeme.FermetureSoirService.LireJournal(20);
+
+                SamActifCheckBox.IsChecked = s.SamActif;
+                SelectionnerTagCombo(SamPauseSilenceCombo, s.SamPauseSilenceMinutes, defautIndex: 1);
+                SamJournalTextBox.Text = Services.Sam.SamStockageService.LireJournal(20);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[ParametresDialog] Erreur chargement fermeture soir : {ex.Message}");
+            }
+        }
+
+        private void SaveFermetureSoirSettings()
+        {
+            try
+            {
+                _viewModel.Settings.FermetureSoirActive = FermetureSoirActiveCheckBox.IsChecked ?? true;
+
+                if (FermetureSoirInactiviteCombo.SelectedItem is ComboBoxItem itemInact &&
+                    int.TryParse(itemInact.Tag?.ToString(), out var minutes))
+                {
+                    _viewModel.Settings.FermetureSoirInactiviteMinutes = minutes;
+                }
+
+                if (FermetureSoirHeureSansRdvCombo.SelectedItem is ComboBoxItem itemHeure &&
+                    int.TryParse(itemHeure.Tag?.ToString(), out var heure))
+                {
+                    _viewModel.Settings.FermetureSoirHeureSansRdv = heure;
+                }
+
+                _viewModel.Settings.SamActif = SamActifCheckBox.IsChecked ?? true;
+                if (SamPauseSilenceCombo.SelectedItem is ComboBoxItem itemSilence &&
+                    int.TryParse(itemSilence.Tag?.ToString(), out var silenceMin))
+                {
+                    _viewModel.Settings.SamPauseSilenceMinutes = silenceMin;
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[ParametresDialog] Erreur sauvegarde fermeture soir : {ex.Message}");
+            }
+        }
+
+        private static void SelectionnerTagCombo(ComboBox combo, int valeurAttendue, int defautIndex)
+        {
+            foreach (var obj in combo.Items)
+            {
+                if (obj is ComboBoxItem item &&
+                    int.TryParse(item.Tag?.ToString(), out var v) &&
+                    v == valeurAttendue)
+                {
+                    combo.SelectedItem = item;
+                    return;
+                }
+            }
+            if (defautIndex >= 0 && defautIndex < combo.Items.Count)
+                combo.SelectedIndex = defautIndex;
+        }
+
+        private void BtnRafraichirJournalFermeture_Click(object sender, RoutedEventArgs e)
+        {
+            FermetureSoirJournalTextBox.Text = Services.Systeme.FermetureSoirService.LireJournal(20);
+        }
+
+        private void BtnRafraichirJournalSam_Click(object sender, RoutedEventArgs e)
+        {
+            SamJournalTextBox.Text = Services.Sam.SamStockageService.LireJournal(20);
         }
     }
 }

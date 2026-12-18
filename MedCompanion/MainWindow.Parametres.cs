@@ -166,6 +166,12 @@ public partial class MainWindow : Window
         // Placée avant l'arrêt du serveur LLM : elle est modale et peut être interrompue.
         SauvegarderAvantFermeture();
         ArreterSauvegardeAutomatique();
+        _samEcoute?.Dispose();
+        _samEcoute = null;
+        _planificateurSamSoir?.Dispose();
+        _planificateurSamSoir = null;
+        _fermetureSoir?.Dispose();
+        _fermetureSoir = null;
 
         // Éviter de laisser llama-server.exe orphelin (VRAM occupée) après fermeture de l'app.
         Services.LLM.LlamaCppPrelecture.Arreter();

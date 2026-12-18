@@ -35,6 +35,12 @@ namespace MedCompanion.Views.Consultation
         }
         private DocumentService? _documentService;
         private ScannerService? _scannerService;
+        private Services.Sam.SamEcouteService? _samEcoute;
+        private Services.Sam.SamStockageService? _samStockage;
+        private AttestationService? _attestationService;
+        private Services.Sam.SamBrouillon? _propositionSamActive;
+        private int _samNbAnticipationsActives;
+        private int _samNbBrouillonsPatient;
 
         /// <summary>
         /// Émis dès qu'une note du mode Consultation est sauvegardée dans le dossier patient.
@@ -59,6 +65,7 @@ namespace MedCompanion.Views.Consultation
             InitializeComponent();
             _viewModel = DataContext as ConsultationModeViewModel;
             DataContextChanged += (_, _) => WireViewModelEvents();
+            IsVisibleChanged += (_, _) => _samEcoute?.DefinirModeConsultationVisible(IsVisible);
             WireViewModelEvents();
         }
 
@@ -88,7 +95,10 @@ namespace MedCompanion.Views.Consultation
         }
 
         private void OnViewModelNoteSaved(object? sender, EventArgs e)
-            => NoteSavedToPatient?.Invoke(this, EventArgs.Empty);
+        {
+            _samEcoute?.SignalerNoteEnregistree();
+            NoteSavedToPatient?.Invoke(this, EventArgs.Empty);
+        }
 
         private void OnRestitutionPdfSaved(object? sender, string pdfPath)
             => RestitutionPdfSavedToPatient?.Invoke(this, pdfPath);
@@ -141,6 +151,8 @@ namespace MedCompanion.Views.Consultation
         {
             _viewModel ??= DataContext as ConsultationModeViewModel;
             _viewModel?.LoadPatient(patient);
+            _samEcoute?.OuvrirPatient(patient);
+            RafraichirBrouillonsSam(patient);
         }
 
         public void SetViewState(ConsultationViewState state)
@@ -1000,6 +1012,707 @@ categorie: {document.Category ?? "Documents"}
         {
             _viewModel ??= DataContext as ConsultationModeViewModel;
             _viewModel?.OuvrirDepouillementEnv();
+        }
+
+        // ── Onglets centraux : Med (inactif) · Élise · Sam · Actions ─────────
+
+        private void TabEliseBtn_Click(object sender, RoutedEventArgs e)
+            => SelectionnerOngletCentral("Elise");
+
+        private void TabSamBtn_Click(object sender, RoutedEventArgs e)
+            => SelectionnerOngletCentral("Sam");
+
+        private void TabActionsBtn_Click(object sender, RoutedEventArgs e)
+            => SelectionnerOngletCentral("Actions");
+
+        private void SelectionnerOngletCentral(string onglet)
+        {
+            if (ActionsTabPanel == null || SamTabPanel == null || EliseTabPanel == null) return;
+
+            bool estActions = onglet == "Actions";
+            bool estSam = onglet == "Sam";
+            bool estElise = onglet == "Elise";
+
+            ActionsTabPanel.Visibility = estActions ? Visibility.Visible : Visibility.Collapsed;
+            ActionsModeSwitchesPanel.Visibility = estActions ? Visibility.Visible : Visibility.Collapsed;
+            SamTabPanel.Visibility = estSam ? Visibility.Visible : Visibility.Collapsed;
+            EliseTabPanel.Visibility = estElise ? Visibility.Visible : Visibility.Collapsed;
+
+            AppliquerStyleOnglet(TabActionsBtn, estActions, "#1976D2", "#90CAF9");
+            AppliquerStyleOnglet(TabSamBtn, estSam, "#6B21A8", "#C084FC");
+            AppliquerStyleOnglet(TabEliseBtn, estElise, "#047857", "#6EE7B7");
+
+            if (estElise)
+                RafraichirPanneauElise();
+            else if (estSam && SamWhisperTextBox != null)
+                SamWhisperTextBox.ScrollToEnd();
+        }
+
+        private static void AppliquerStyleOnglet(Button? btn, bool actif, string fgHex, string borderHex)
+        {
+            if (btn == null) return;
+            var conv = new System.Windows.Media.BrushConverter();
+            btn.Background = actif ? System.Windows.Media.Brushes.White : System.Windows.Media.Brushes.Transparent;
+            btn.Foreground = (System.Windows.Media.Brush)conv.ConvertFromString(fgHex)!;
+            btn.BorderBrush = actif ? (System.Windows.Media.Brush)conv.ConvertFromString(borderHex)! : System.Windows.Media.Brushes.Transparent;
+            btn.BorderThickness = actif ? new Thickness(1) : new Thickness(0);
+        }
+
+        private void EliseRafraichirBtn_Click(object sender, RoutedEventArgs e)
+            => RafraichirPanneauElise();
+
+        private void RafraichirPanneauElise()
+        {
+            if (EliseProchainText == null || EliseSansNoteText == null || EliseBrouillonsSamText == null) return;
+
+            try
+            {
+                var fil = Services.Journee.JourneeService.Instance.Calculer(DateTime.Today, avecHorsAgenda: false);
+                var maintenant = DateTime.Now;
+
+                var aVenir = System.Linq.Enumerable.ToList(
+                    System.Linq.Enumerable.OrderBy(
+                        System.Linq.Enumerable.Where(fil.RendezVous,
+                            r => r.Etat == Models.Journee.EtatRendezVous.AVenir && r.Rdv.Debut >= maintenant.AddMinutes(-10)),
+                        r => r.Rdv.Debut));
+
+                if (aVenir.Count > 0)
+                {
+                    var p = aVenir[0];
+                    var nom = $"{p.Rdv.Prenom} {p.Rdv.Nom}".Trim();
+                    var reste = aVenir.Count > 1 ? $" (+ {aVenir.Count - 1} ensuite)" : " (dernier du jour)";
+                    EliseProchainText.Text = $"Prochain RDV : {p.Rdv.Debut:HH'h'mm} — {nom}{reste}";
+                }
+                else if (fil.RendezVous.Count > 0)
+                {
+                    EliseProchainText.Text = $"Plus aucun RDV à venir aujourd'hui ({fil.RendezVous.Count} créneau(x) au total).";
+                }
+                else
+                {
+                    EliseProchainText.Text = "Aucun RDV importé pour aujourd'hui.";
+                }
+
+                var sansNote = System.Linq.Enumerable.ToList(
+                    System.Linq.Enumerable.Where(fil.RendezVous,
+                        r => r.Etat == Models.Journee.EtatRendezVous.SansNote));
+
+                if (sansNote.Count > 0)
+                {
+                    EliseSansNoteText.Text = string.Join(Environment.NewLine,
+                        System.Linq.Enumerable.Select(sansNote,
+                            r => $"• {r.Rdv.Debut:HH'h'mm} — {r.Rdv.Prenom} {r.Rdv.Nom}".Trim()));
+                }
+                else
+                {
+                    EliseSansNoteText.Text = "Aucune consultation passée sans note ✅";
+                }
+            }
+            catch
+            {
+                EliseProchainText.Text = "Agenda indisponible.";
+                EliseSansNoteText.Text = "—";
+            }
+
+            try
+            {
+                var brouillons = _samStockage?.ListerTousBrouillonsEnAttente();
+                if (brouillons != null && brouillons.Count > 0)
+                {
+                    var lignes = System.Linq.Enumerable.Select(
+                        System.Linq.Enumerable.Take(brouillons, 6),
+                        b => $"• {b.PatientNom} ({b.DateSeance:dd/MM à HH'h'mm})");
+                    var extra = brouillons.Count > 6 ? $"{Environment.NewLine}… et {brouillons.Count - 6} autre(s)." : "";
+                    EliseBrouillonsSamText.Text = $"{brouillons.Count} brouillon(s) à valider :{Environment.NewLine}{string.Join(Environment.NewLine, lignes)}{extra}";
+                }
+                else
+                {
+                    EliseBrouillonsSamText.Text = "Aucun brouillon en attente.";
+                }
+            }
+            catch
+            {
+                EliseBrouillonsSamText.Text = "—";
+            }
+        }
+
+        private void MettreAJourBadgeOngletSam()
+        {
+            if (SamTabBadge == null || SamTabBadgeText == null) return;
+            var total = _samNbAnticipationsActives + _samNbBrouillonsPatient;
+            if (total > 0)
+            {
+                SamTabBadgeText.Text = total.ToString();
+                SamTabBadge.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                SamTabBadge.Visibility = Visibility.Collapsed;
+            }
+        }
+
+        // ── Sam — Interne silencieux (PLAN_SAM_INTERNE.md) ───────────────────
+
+        public void InitializeSam(
+            Services.Sam.SamEcouteService samEcoute,
+            Services.Sam.SamStockageService samStockage,
+            AttestationService? attestationService = null)
+        {
+            _samEcoute = samEcoute;
+            _samStockage = samStockage;
+            _attestationService = attestationService;
+
+            _samEcoute.EtatChange += snap => Dispatcher.BeginInvoke(() => MettreAJourCarteSam(snap));
+            _samEcoute.DefinirModeConsultationVisible(IsVisible);
+
+            if (_viewModel?.CurrentPatient is { } p)
+            {
+                _samEcoute.OuvrirPatient(p);
+                RafraichirBrouillonsSam(p);
+            }
+            else
+            {
+                MettreAJourCarteSam(_samEcoute.ObtenirInstantanee());
+            }
+        }
+
+        private void MettreAJourCarteSam(Services.Sam.SamInstantanee snap)
+        {
+            if (SamStatusText == null) return;
+
+            var (dotHex, libelle, btnTexte) = snap.Etat switch
+            {
+                Services.Sam.SamEtat.Ecoute       => ("#16A34A", "🩺 Sam écoute", "🚫 Couper"),
+                Services.Sam.SamEtat.PauseDictee  => ("#DC2626", "🩺 Pause (dictée)", "🚫 Couper"),
+                Services.Sam.SamEtat.PauseSilence => ("#F59E0B", "🩺 Pause (silence)", "▶ Reprendre"),
+                Services.Sam.SamEtat.FinSeance    => ("#2563EB", "✅ Fin de séance", "▶ Reprendre"),
+                Services.Sam.SamEtat.CoupeSeance  => ("#9CA3AF", "🩺 Sam coupé", "▶ Reprendre"),
+                Services.Sam.SamEtat.CoupePatient => ("#9CA3AF", "🩺 Exclu (patient)", "▶ Activer"),
+                Services.Sam.SamEtat.Analyse      => ("#7C3AED", "🩺 Sam note…", "🚫 Couper"),
+                _                                 => ("#9CA3AF", "🩺 Sam — en veille", "▶ Activer")
+            };
+
+            var brush = (System.Windows.Media.Brush)new System.Windows.Media.BrushConverter().ConvertFromString(dotHex)!;
+            SamStatusDot.Fill = brush;
+            if (SamTabDot != null) SamTabDot.Fill = brush;
+            SamStatusText.Text = snap.Etat == Services.Sam.SamEtat.FinSeance && !string.IsNullOrWhiteSpace(snap.DetailCloture)
+                ? $"✅ Fin de séance ({snap.DetailCloture})"
+                : libelle;
+            SamToggleBtn.Content = btnTexte;
+            if (SamFinSeanceBtn != null)
+            {
+                SamFinSeanceBtn.Visibility = snap.Etat is Services.Sam.SamEtat.Ecoute or Services.Sam.SamEtat.Analyse
+                    ? Visibility.Visible
+                    : Visibility.Collapsed;
+            }
+            SamExcluPatientCheckBox.IsChecked = snap.EstExcluPatient;
+
+            if (SamHoraireRdvText != null)
+            {
+                if (!string.IsNullOrWhiteSpace(snap.HoraireRdvTexte))
+                {
+                    var clotureHint = snap.ClotureDetectee && snap.Etat != Services.Sam.SamEtat.FinSeance
+                        ? " · clôture pressentie…"
+                        : "";
+                    SamHoraireRdvText.Text = $"📅 Agenda : {snap.HoraireRdvTexte}{clotureHint}";
+                    SamHoraireRdvText.Visibility = Visibility.Visible;
+                }
+                else if (snap.ClotureDetectee && snap.Etat != Services.Sam.SamEtat.FinSeance)
+                {
+                    SamHoraireRdvText.Text = $"⏳ Fin de séance pressentie ({snap.DetailCloture})…";
+                    SamHoraireRdvText.Visibility = Visibility.Visible;
+                }
+                else
+                {
+                    SamHoraireRdvText.Visibility = Visibility.Collapsed;
+                }
+            }
+
+            if (snap.NbSegments > 0 || !string.IsNullOrWhiteSpace(snap.MicroNom))
+            {
+                var dbPart = snap.NbSegments > 0 ? $" · {snap.NiveauMoyenDb:0.0} dBFS" : "";
+                var tronconsPart = snap.NbTronconsDigerees > 0 ? $" · {snap.NbTronconsDigerees} tronçon(s)" : "";
+                var microCourt = string.IsNullOrWhiteSpace(snap.MicroNom) ? "" : $" · {snap.MicroNom}";
+                SamStatsText.Text = $"{snap.NbMots} mots ({snap.DureeParoleSecondes} s){tronconsPart}{dbPart}{microCourt}";
+                SamStatsText.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                SamStatsText.Visibility = Visibility.Collapsed;
+            }
+
+            // Zone 1 : Ce que Sam entend (Whisper en direct)
+            if (SamWhisperTextBox != null)
+            {
+                var nouveauTexte = string.IsNullOrWhiteSpace(snap.TranscriptionEnDirect)
+                    ? "En attente de parole…"
+                    : snap.TranscriptionEnDirect;
+                if (SamWhisperTextBox.Text != nouveauTexte)
+                {
+                    SamWhisperTextBox.Text = nouveauTexte;
+                    SamWhisperTextBox.ScrollToEnd();
+                }
+            }
+
+            // Zone 2 : Prises de notes incrémentales (tronçons V100)
+            if (SamAnalyseStatusText != null && !string.IsNullOrWhiteSpace(snap.DernierStatutAnalyse))
+                SamAnalyseStatusText.Text = snap.DernierStatutAnalyse;
+
+            if (snap.PointsCles.Count > 0)
+            {
+                SamPointsText.Text = string.Join(Environment.NewLine, System.Linq.Enumerable.Select(snap.PointsCles, p => $"• {p}"));
+                SamPointsText.Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x1F, 0x29, 0x37));
+                SamCopierPointsBtn.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                SamPointsText.Text = "Les notes cliniques apparaîtront ici au fil des tronçons (~30 s).";
+                SamPointsText.Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x6B, 0x72, 0x80));
+                SamCopierPointsBtn.Visibility = Visibility.Collapsed;
+            }
+
+            // Zone 3 : Anticipations contextuelles (max 3 puces cliquables)
+            _samNbAnticipationsActives = snap.Anticipations.Count;
+            SamAnticipationsPanel.Children.Clear();
+            if (snap.Anticipations.Count > 0)
+            {
+                SamAnticipationsPanel.Visibility = Visibility.Visible;
+                if (SamAnticipationsVideText != null) SamAnticipationsVideText.Visibility = Visibility.Collapsed;
+                foreach (var ant in snap.Anticipations)
+                {
+                    var row = new Grid { Margin = new Thickness(0, 0, 0, 4) };
+                    row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                    row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                    var btn = new Button
+                    {
+                        Content = $"{ant.Icone} {ant.Titre}",
+                        ToolTip = ant.Detail,
+                        HorizontalContentAlignment = HorizontalAlignment.Left,
+                        Padding = new Thickness(8, 4, 8, 4),
+                        FontSize = 11,
+                        Cursor = System.Windows.Input.Cursors.Hand,
+                        Background = System.Windows.Media.Brushes.White,
+                        Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x58, 0x1C, 0x87)),
+                        BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xC0, 0x84, 0xFC)),
+                        BorderThickness = new Thickness(1)
+                    };
+                    var antCapture = ant;
+                    btn.Click += (_, _) => ExecuterAnticipationSam(antCapture);
+                    Grid.SetColumn(btn, 0);
+                    row.Children.Add(btn);
+
+                    var btnDismiss = new Button
+                    {
+                        Content = "×",
+                        ToolTip = "Écarter cette suggestion",
+                        Width = 22,
+                        Margin = new Thickness(4, 0, 0, 0),
+                        FontSize = 11,
+                        Cursor = System.Windows.Input.Cursors.Hand,
+                        Background = System.Windows.Media.Brushes.Transparent,
+                        Foreground = System.Windows.Media.Brushes.Gray,
+                        BorderThickness = new Thickness(0)
+                    };
+                    btnDismiss.Click += (_, _) => _samEcoute?.EcarterAnticipation(antCapture.Id);
+                    Grid.SetColumn(btnDismiss, 1);
+                    row.Children.Add(btnDismiss);
+
+                    SamAnticipationsPanel.Children.Add(row);
+                }
+            }
+            else
+            {
+                SamAnticipationsPanel.Visibility = Visibility.Collapsed;
+                if (SamAnticipationsVideText != null) SamAnticipationsVideText.Visibility = Visibility.Visible;
+            }
+
+            MettreAJourBadgeOngletSam();
+
+            // Bandeau de proposition de suivi (Qwen 4) directement dans la colonne Consultation
+            if (snap.GenerationSuiviEnCours)
+            {
+                AfficherBandeauPropositionSamChargement();
+            }
+            else if (snap.PropositionSuivi != null)
+            {
+                bool estNouvelleProp = _propositionSamActive == null || _propositionSamActive.Id != snap.PropositionSuivi.Id;
+                AfficherBandeauPropositionSam(snap.PropositionSuivi);
+                if (estNouvelleProp)
+                    RafraichirBrouillonsSam(_viewModel?.CurrentPatient);
+            }
+            else if (_propositionSamActive == null)
+            {
+                MasquerBandeauPropositionSam();
+            }
+        }
+
+        private void AfficherBandeauPropositionSamChargement()
+        {
+            if (SamPropositionConsultationBorder == null) return;
+            SamPropositionConsultationBorder.Visibility = Visibility.Visible;
+            SamPropLoadingPanel.Visibility = Visibility.Visible;
+            SamPropReadyPanel.Visibility = Visibility.Collapsed;
+        }
+
+        private void AfficherBandeauPropositionSam(Services.Sam.SamBrouillon brouillon)
+        {
+            if (SamPropositionConsultationBorder == null) return;
+            bool estNouveau = _propositionSamActive == null || _propositionSamActive.Id != brouillon.Id;
+            _propositionSamActive = brouillon;
+
+            SamPropositionConsultationBorder.Visibility = Visibility.Visible;
+            SamPropLoadingPanel.Visibility = Visibility.Collapsed;
+            SamPropReadyPanel.Visibility = Visibility.Visible;
+            SamPropDateText.Text = $"· Séance du {brouillon.DateSeance:dd/MM à HH'h'mm}";
+
+            if (estNouveau || string.IsNullOrWhiteSpace(SamPropTextBox.Text))
+                SamPropTextBox.Text = brouillon.ResumeStructure;
+
+            bool saisieEnCours = _viewModel?.HasSuiviInProgress == true;
+            SamPropAvertissementSaisieText.Visibility = saisieEnCours ? Visibility.Visible : Visibility.Collapsed;
+            SamPropOuvrirSuiviBtn.Content = saisieEnCours ? "➕ Compléter ma note" : "✏️ Modifier dans le suivi";
+        }
+
+        private void MasquerBandeauPropositionSam()
+        {
+            if (SamPropositionConsultationBorder == null) return;
+            _propositionSamActive = null;
+            SamPropositionConsultationBorder.Visibility = Visibility.Collapsed;
+            SamPropLoadingPanel.Visibility = Visibility.Collapsed;
+            SamPropReadyPanel.Visibility = Visibility.Collapsed;
+        }
+
+        private void SamPropConfirmerBtn_Click(object sender, RoutedEventArgs e)
+        {
+            if (_samStockage == null || _propositionSamActive == null) return;
+            var texteFinal = SamPropTextBox?.Text?.Trim() ?? "";
+            if (string.IsNullOrWhiteSpace(texteFinal))
+            {
+                MessageBox.Show("Le texte de la note est vide.", "Validation", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            var brouillon = _propositionSamActive;
+            var (ok, msg, _) = _samStockage.ValiderBrouillonEnNote(brouillon, texteFinal);
+            if (!ok)
+            {
+                MessageBox.Show(msg, "Erreur", MessageBoxButton.OK, MessageBoxImage.Error);
+                return;
+            }
+
+            _samEcoute?.SignalerNoteEnregistree();
+            _samEcoute?.MarquerPropositionTraitee(brouillon.Id);
+            MasquerBandeauPropositionSam();
+            NoteSavedToPatient?.Invoke(this, EventArgs.Empty);
+            if (_viewModel?.CurrentPatient is { } p)
+            {
+                _viewModel.LoadPatient(p);
+                RafraichirBrouillonsSam(p);
+            }
+        }
+
+        private void SamPropOuvrirSuiviBtn_Click(object sender, RoutedEventArgs e)
+        {
+            _viewModel ??= DataContext as ConsultationModeViewModel;
+            if (_viewModel == null || _propositionSamActive == null) return;
+
+            var brouillon = _propositionSamActive;
+            var texteEdit = SamPropTextBox?.Text?.Trim() ?? brouillon.ResumeStructure;
+
+            // Si le médecin a modifié le texte directement dans l'encart, on passe le texte modifié ;
+            // sinon on passe les puces structurées + verbatim exactement comme l'extraction de suivi.
+            bool modifieDansEncart = !string.Equals(
+                texteEdit.Replace("\r\n", "\n").Trim(),
+                (brouillon.ResumeStructure ?? "").Replace("\r\n", "\n").Trim(),
+                StringComparison.Ordinal);
+
+            if (!modifieDansEncart && (brouillon.PucesSuivi.Count > 0 || brouillon.VerbatimSuivi.Count > 0))
+            {
+                var verb = System.Linq.Enumerable.ToList(
+                    System.Linq.Enumerable.Select(brouillon.VerbatimSuivi, v => (v.Locuteur, v.Citation)));
+                _viewModel.InjecterPropositionSamDansSuivi(brouillon.PucesSuivi, verb, texteEdit);
+            }
+            else
+            {
+                _viewModel.InjecterPropositionSamDansSuivi(Array.Empty<string>(), Array.Empty<(string, string)>(), texteEdit);
+            }
+
+            Services.Sam.SamStockageService.SupprimerBrouillon(brouillon);
+            _samEcoute?.MarquerPropositionTraitee(brouillon.Id);
+            MasquerBandeauPropositionSam();
+            RafraichirBrouillonsSam(_viewModel.CurrentPatient);
+        }
+
+        private void SamPropIgnorerBtn_Click(object sender, RoutedEventArgs e)
+        {
+            if (_propositionSamActive == null) return;
+            var brouillon = _propositionSamActive;
+            Services.Sam.SamStockageService.SupprimerBrouillon(brouillon);
+            _samEcoute?.MarquerPropositionTraitee(brouillon.Id);
+            MasquerBandeauPropositionSam();
+            RafraichirBrouillonsSam(_viewModel?.CurrentPatient);
+        }
+
+        private void RafraichirBrouillonsSam(PatientIndexEntry? patient)
+        {
+            if (SamBrouillonsPanel == null || _samStockage == null) return;
+            SamBrouillonsPanel.Children.Clear();
+
+            if (patient == null || string.IsNullOrWhiteSpace(patient.DirectoryPath))
+            {
+                _samNbBrouillonsPatient = 0;
+                SamBrouillonsPanel.Visibility = Visibility.Collapsed;
+                MasquerBandeauPropositionSam();
+                MettreAJourBadgeOngletSam();
+                return;
+            }
+
+            var dossier = Path.GetFileName(patient.DirectoryPath.TrimEnd('\\', '/'));
+            var brouillons = _samStockage.ListerBrouillonsPatient(dossier);
+            _samNbBrouillonsPatient = brouillons.Count;
+            MettreAJourBadgeOngletSam();
+
+            if (brouillons.Count == 0)
+            {
+                SamBrouillonsPanel.Visibility = Visibility.Collapsed;
+                if (_samEcoute?.ObtenirInstantanee().GenerationSuiviEnCours != true)
+                    MasquerBandeauPropositionSam();
+                return;
+            }
+
+            // Afficher automatiquement la proposition la plus récente dans le bandeau « À confirmer » de la Consultation
+            AfficherBandeauPropositionSam(brouillons[0]);
+
+            SamBrouillonsPanel.Visibility = Visibility.Visible;
+            foreach (var b in brouillons)
+            {
+                var box = new Border
+                {
+                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xFE, 0xF3, 0xC7)),
+                    BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xF5, 0x9E, 0x0B)),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(5),
+                    Padding = new Thickness(8),
+                    Margin = new Thickness(0, 0, 0, 5)
+                };
+                var sp = new StackPanel();
+                sp.Children.Add(new TextBlock
+                {
+                    Text = $"📋 Résumé de Sam ({b.DateSeance:dd/MM à HH'h'mm}) — non validé",
+                    FontSize = 10.5,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x92, 0x40, 0x0E)),
+                    TextWrapping = TextWrapping.Wrap
+                });
+
+                var actions = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 5, 0, 0) };
+                var bCapture = b;
+                var btnVoir = new Button
+                {
+                    Content = "👁️ Relire & Valider",
+                    Padding = new Thickness(8, 3, 8, 3),
+                    FontSize = 10.5,
+                    Cursor = System.Windows.Input.Cursors.Hand,
+                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xD9, 0x77, 0x06)),
+                    Foreground = System.Windows.Media.Brushes.White,
+                    BorderThickness = new Thickness(0),
+                    Margin = new Thickness(0, 0, 6, 0)
+                };
+                btnVoir.Click += (_, _) => OuvrirRelectureBrouillonSam(bCapture);
+
+                var btnSuppr = new Button
+                {
+                    Content = "🗑️",
+                    ToolTip = "Supprimer ce brouillon",
+                    Padding = new Thickness(6, 3, 6, 3),
+                    FontSize = 10.5,
+                    Cursor = System.Windows.Input.Cursors.Hand,
+                    Background = System.Windows.Media.Brushes.White,
+                    Foreground = System.Windows.Media.Brushes.DarkRed,
+                    BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xFC, 0xA5, 0xA5)),
+                    BorderThickness = new Thickness(1)
+                };
+                btnSuppr.Click += (_, _) =>
+                {
+                    if (MessageBox.Show("Supprimer ce brouillon de Sam ?", "Confirmer",
+                        MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+                    {
+                        Services.Sam.SamStockageService.SupprimerBrouillon(bCapture);
+                        RafraichirBrouillonsSam(_viewModel?.CurrentPatient);
+                    }
+                };
+
+                actions.Children.Add(btnVoir);
+                actions.Children.Add(btnSuppr);
+                sp.Children.Add(actions);
+                box.Child = sp;
+                SamBrouillonsPanel.Children.Add(box);
+            }
+        }
+
+        private void OuvrirRelectureBrouillonSam(Services.Sam.SamBrouillon brouillon)
+        {
+            if (_samStockage == null) return;
+            var dlg = new SamBrouillonDialog(brouillon) { Owner = Window.GetWindow(this) };
+            if (dlg.ShowDialog() != true) return;
+
+            if (dlg.Choix == SamBrouillonDialog.Resultat.Valide)
+            {
+                var (ok, msg, _) = _samStockage.ValiderBrouillonEnNote(brouillon, dlg.TexteFinal);
+                if (ok)
+                {
+                    _samEcoute?.SignalerNoteEnregistree();
+                    _samEcoute?.MarquerPropositionTraitee(brouillon.Id);
+                    NoteSavedToPatient?.Invoke(this, EventArgs.Empty);
+                    if (_viewModel?.CurrentPatient is { } p)
+                        _viewModel.LoadPatient(p);
+                    MessageBox.Show($"✅ {msg}", "Note validée", MessageBoxButton.OK, MessageBoxImage.Information);
+                }
+                else
+                {
+                    MessageBox.Show(msg, "Erreur", MessageBoxButton.OK, MessageBoxImage.Error);
+                }
+            }
+            else if (dlg.Choix == SamBrouillonDialog.Resultat.Supprime)
+            {
+                Services.Sam.SamStockageService.SupprimerBrouillon(brouillon);
+                _samEcoute?.MarquerPropositionTraitee(brouillon.Id);
+            }
+
+            RafraichirBrouillonsSam(_viewModel?.CurrentPatient);
+        }
+
+        private void ExecuterAnticipationSam(Services.Sam.SamAnticipation ant)
+        {
+            _viewModel ??= DataContext as ConsultationModeViewModel;
+            var patient = _viewModel?.CurrentPatient;
+            if (patient == null) return;
+
+            switch (ant.Type)
+            {
+                case Services.Sam.SamTypeAnticipation.AttestationPresence:
+                {
+                    if (_attestationService != null)
+                    {
+                        var meta = new PatientMetadata
+                        {
+                            Nom = patient.Nom,
+                            Prenom = patient.Prenom,
+                            Dob = patient.Dob ?? "",
+                            Sexe = patient.Sexe ?? ""
+                        };
+                        var fields = new System.Collections.Generic.Dictionary<string, string>
+                        {
+                            ["Nom_Prenom"] = patient.NomComplet,
+                            ["Date_Naissance"] = patient.Dob ?? ""
+                        };
+                        var (ok, md, err) = _attestationService.GenerateAttestation("Presence", fields, meta);
+                        if (ok && !string.IsNullOrWhiteSpace(md))
+                        {
+                            var rep = MessageBox.Show(
+                                $"{md}\n\nEnregistrer et exporter cette attestation de présence en DOCX dans le dossier ?",
+                                "📄 Attestation de présence (préparée par Sam)",
+                                MessageBoxButton.YesNo,
+                                MessageBoxImage.Question);
+                            if (rep == MessageBoxResult.Yes)
+                            {
+                                var (saveOk, saveMsg, _, docx) = _attestationService.SaveAndExportAttestation(patient.NomComplet, "Presence", md);
+                                if (saveOk && !string.IsNullOrWhiteSpace(docx) && File.Exists(docx))
+                                {
+                                    try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(docx) { UseShellExecute = true }); } catch { }
+                                    _viewModel?.LoadPatientDocumentsFromDisk();
+                                }
+                                else if (!saveOk)
+                                {
+                                    MessageBox.Show(saveMsg, "Attestation", MessageBoxButton.OK, MessageBoxImage.Warning);
+                                }
+                            }
+                            return;
+                        }
+                    }
+                    OuvrirCourrierPreRempli(patient, "parents", $"Attestation de présence pour la consultation du {DateTime.Today:dd/MM/yyyy}.");
+                    break;
+                }
+
+                case Services.Sam.SamTypeAnticipation.CourrierEcg:
+                {
+                    if (_courrier != null && _courrier.Ouvrir(patient))
+                    {
+                        var ecg = System.Linq.Enumerable.FirstOrDefault(_courrier.Types,
+                            t => t.Type.EstCardio
+                              || t.Type.Libelle.Contains("ECG", StringComparison.OrdinalIgnoreCase)
+                              || t.Type.Id.Contains("ecg", StringComparison.OrdinalIgnoreCase));
+                        if (ecg != null) ecg.EstCoche = true;
+                        CourrierOverlay.Visibility = Visibility.Visible;
+                        CourrierOverlay.Focus();
+                    }
+                    break;
+                }
+
+                case Services.Sam.SamTypeAnticipation.CourrierEcole:
+                    OuvrirCourrierPreRempli(patient, "ecole", ant.TextePreRempli);
+                    break;
+
+                case Services.Sam.SamTypeAnticipation.CourrierReeducateur:
+                    OuvrirCourrierPreRempli(patient, "reeducateur", ant.TextePreRempli);
+                    break;
+
+                case Services.Sam.SamTypeAnticipation.RappelMdphOuRdv:
+                    if (ant.Detail.Contains("MDPH", StringComparison.OrdinalIgnoreCase)
+                        || ant.Detail.Contains("AEEH", StringComparison.OrdinalIgnoreCase))
+                        OuvrirCourrierPreRempli(patient, "mdph", ant.TextePreRempli);
+                    else
+                        MessageBox.Show($"📅 Rappel noté par Sam :\n\n{ant.Detail}", "Rappel de fin de séance",
+                            MessageBoxButton.OK, MessageBoxImage.Information);
+                    break;
+            }
+        }
+
+        private void OuvrirCourrierPreRempli(PatientIndexEntry patient, string destinataireCle, string texte)
+        {
+            if (_courrier == null) return;
+            if (!_courrier.Ouvrir(patient)) return;
+            var dest = System.Linq.Enumerable.FirstOrDefault(_courrier.DestinatairesChoix,
+                d => string.Equals(d.Destinataire.Cle, destinataireCle, StringComparison.OrdinalIgnoreCase));
+            if (dest != null)
+                _courrier.ChoisirDestinataireCommand.Execute(dest);
+            if (!string.IsNullOrWhiteSpace(texte))
+                _courrier.CeQueJeVeuxDire = texte;
+            CourrierOverlay.Visibility = Visibility.Visible;
+            CourrierOverlay.Focus();
+        }
+
+        private void SamToggleBtn_Click(object sender, RoutedEventArgs e)
+            => _samEcoute?.BasculerCoupeSeance();
+
+        private async void SamFinSeanceBtn_Click(object sender, RoutedEventArgs e)
+        {
+            if (_samEcoute == null) return;
+            if (SamFinSeanceBtn != null) SamFinSeanceBtn.IsEnabled = false;
+            try
+            {
+                await _samEcoute.TerminerSeanceManuellementAsync();
+            }
+            finally
+            {
+                if (SamFinSeanceBtn != null) SamFinSeanceBtn.IsEnabled = true;
+            }
+        }
+
+        private void SamExcluPatientCheckBox_Click(object sender, RoutedEventArgs e)
+            => _samEcoute?.DefinirExclusionPatient(SamExcluPatientCheckBox.IsChecked == true);
+
+        private void SamCopierPointsBtn_Click(object sender, RoutedEventArgs e)
+        {
+            var bloc = _samEcoute?.ConstruireBlocCompletion();
+            if (string.IsNullOrWhiteSpace(bloc)) return;
+            try
+            {
+                Clipboard.SetText(bloc);
+                if (_viewModel != null)
+                    _viewModel.MedDocumentStatus = "📋 Notes de Sam copiées dans le presse-papiers (Ctrl+V dans votre note).";
+            }
+            catch { }
         }
     }
 }

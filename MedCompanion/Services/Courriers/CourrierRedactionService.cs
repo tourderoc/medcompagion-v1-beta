@@ -115,7 +115,7 @@ namespace MedCompanion.Services.Courriers
             "3. Ce que le médecin veut dire est le cœur du courrier : il fixe le but et ce qui doit y figurer. " +
             "Le dossier sert à l'étayer, pas à tout raconter : ne garde que ce qui sert ce but et ce destinataire.\n" +
             "4. Respecte le ton indiqué pour le destinataire, et les options du médecin s'il y en a : elles priment.\n" +
-            "5. Une page au plus. Pas d'en-tête, pas de date, pas de signature, pas de nom du médecin : ils sont ajoutés ensuite.\n" +
+            "5. Une page au plus (sauf si l'option Longueur « Exhaustif » est choisie). Pas d'en-tête, pas de date, pas de signature, pas de nom du médecin : ils sont ajoutés ensuite.\n" +
             "Forme de la réponse, et rien d'autre :\n" +
             "Objet : <objet court, sans le nom du patient>\n" +
             "À l'attention de : <la ligne « À L'ATTENTION DE » de la demande, orthographe et accents corrigés, rien d'autre ; " +
@@ -160,8 +160,9 @@ namespace MedCompanion.Services.Courriers
                 $"CE QUE LE MÉDECIN VEUT DIRE :\n{ceQueJeVeuxDire.Trim()}\n\n" +
                 $"DOSSIER DU PATIENT :\n<<<\n{(string.IsNullOrWhiteSpace(contexte) ? "(rien)" : contexte)}\n>>>";
 
+            var maxTokens = options.EstExhaustif ? 3200 : 1800;
             var (ok, texte, erreur) = await AppelerAsync(EtapesConsultation.EtapeCourrierPersonnalise,
-                ConsignePersonnalise, demande, 1800, onToken, statut, ct);
+                ConsignePersonnalise, demande, maxTokens, onToken, statut, ct);
             if (!ok) return (false, null, erreur);
 
             // « Objet : … » et « À l'attention de : … » en tête, à part : l'en-tête est posé par le programme.

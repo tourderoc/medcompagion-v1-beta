@@ -436,10 +436,22 @@ namespace MedCompanion.Services.LLM
                 if (_estBasalt)
                 {
                     var basaltRoot = Directory.GetParent(Path.GetDirectoryName(ExePath)!)?.FullName ?? Path.GetDirectoryName(ExePath)!;
-                    // Sur 32 Go de RAM, réduire le pool de checkpoints (4 Go → 512 Mo) et garder
-                    // 6 Go libres pour Windows/Chrome ; dès passage à 64 Go, Basalt retrouve 4 Go de pool.
+                    // Sur 32 Go de RAM, profil économe (pool 512 Mo, PLE sur NVMe, pas de cache conversations) ;
+                    // dès 64 Go (≥ 48 Go), pleine puissance : table n-gram verrouillée en RAM (--ple-io ram, 10,7 Go),
+                    // pool de checkpoints 4 Go et cache de 6 dossiers/conversations en RAM verrouillée (4 Go).
                     var ramTotaleGo = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / (1024.0 * 1024.0 * 1024.0);
-                    var checkpointPoolMib = ramTotaleGo >= 48.0 ? 4096 : 512;
+                    var mode64Go = ramTotaleGo >= 48.0;
+                    var checkpointPoolMib = mode64Go ? 4096 : 512;
+                    var options64Go = mode64Go
+                        ? "--ple-io ram --conversation-cache-mib 4096 --conversation-cache-slots 6 "
+                        : "";
+
+                    // Profil d'experts appris sur les vraies consultations FR du cabinet (rechargé dès le 1er appel).
+                    var profilExperts = Path.Combine(
+                        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                        "MedCompanion", "qwen4-cabinet.prof");
+                    try { Directory.CreateDirectory(Path.GetDirectoryName(profilExperts)!); } catch { }
+
                     psi = new ProcessStartInfo
                     {
                         FileName               = ExePath,
@@ -447,7 +459,10 @@ namespace MedCompanion.Services.LLM
                         Arguments              = $"serve \"{profile.ModelPath}\" --gpu 0 --port {Port} --kv int8 " +
                                                  $"--max-context {ctxEffectif} --max-running {_maxRunning} " +
                                                  $"--vram-reserve-mib 700 --ram-reserve-mib 6144 " +
-                                                 $"--checkpoint-pool-mib {checkpointPoolMib} --vision dynamic",
+                                                 $"--checkpoint-pool-mib {checkpointPoolMib} " +
+                                                 options64Go +
+                                                 $"--expert-profile-save \"{profilExperts}\" " +
+                                                 $"--vision dynamic --media-cache --script-filter auto",
                         UseShellExecute        = false,
                         CreateNoWindow         = true,
                         RedirectStandardOutput = true,

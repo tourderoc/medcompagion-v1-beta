@@ -373,6 +373,33 @@
                                    VerticalAlignment="Center"/>
                     </Button>
 
+                    <!-- Bouton Fermer le cabinet (Élise : sauvegarde, décharge GPU, veille S3 propre) -->
+                    <Button x:Name="FermerCabinetBtn"
+                            Width="40" Height="40"
+                            Background="Transparent"
+                            BorderThickness="1"
+                            BorderBrush="#BDC3C7"
+                            Cursor="Hand"
+                            ToolTip="Fermer le cabinet (Élise) : sauvegarde, décharge proprement les GPU (V100, 5060 Ti, voix) puis met le PC en veille (réveil auto à 8 h 20)."
+                            Click="FermerCabinetBtn_Click"
+                            Margin="0,0,10,0">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border Background="{TemplateBinding Background}"
+                                        BorderBrush="{TemplateBinding BorderBrush}"
+                                        BorderThickness="{TemplateBinding BorderThickness}"
+                                        CornerRadius="20">
+                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                            </ControlTemplate>
+                        </Button.Template>
+                        <TextBlock x:Name="FermerCabinetIcon"
+                                   Text="🌙"
+                                   FontSize="18"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"/>
+                    </Button>
+
                     <!-- Bouton reset Whisper (anti-saturation transcription sur longue session) -->
                     <Button x:Name="WhisperResetButton"
                             Width="40" Height="40"

@@ -81,29 +81,68 @@ public partial class MainWindow : Window
     /// <summary>Modèle affecté à chaque étape de consultation, et bascule automatique.</summary>
     private Services.LLM.EtapeModeleService _etapeModeles = null!;
     private Services.Courriers.PlanificateurApprentissage? _planificateurApprentissage;
+    private Services.Systeme.FermetureSoirService? _fermetureSoir;
+    private Services.Sam.SamEcouteService? _samEcoute;
+    private Services.Sam.PlanificateurSamSoir? _planificateurSamSoir;
 
     /// <summary>
     /// Le matin d'un jour de travail : réveillé par la tâche Windows (ou signal reçu par le Med
-    /// resté ouvert), Med prépare la journée avant l'arrivée du médecin — moteur local, Whisper,
-    /// apprentissage des courriers en retard. L'écran reste verrouillé.
+    /// resté ouvert), Med prépare la journée avant l'arrivée du médecin — moteurs locaux (5060 Ti
+    /// et V100), voix Kyutai, Whisper, apprentissage des courriers en retard. L'écran reste verrouillé.
     /// </summary>
     public async void SurReveilDuMatin()
     {
         try
         {
+            Services.Systeme.FermetureSoirService.Journaliser("⏰ Réveil du matin (8 h 20) : préparation des moteurs locaux…");
             StatusTextBlock.Text = "⏰ Réveil du matin : préparation de la journée…";
             var (llmOk, llmMessage) = await Services.LLM.LlamaCppServerManager.EnsureRunningAsync();
+            if (llmOk && Services.LLM.LlamaCppServerManager.DeuxServeurs)
+                await Services.LLM.LlamaCppServerManager.PrechargerAutreServeurAsync();
+            if (llmOk && string.Equals(AppSettings.Load().MoteurVoix, "Kyutai", StringComparison.OrdinalIgnoreCase))
+                _ = Services.Voice.KyutaiVoixServeur.AssurerAsync();
             if (_whisperStreamingService != null)
                 await new Services.Voice.WhisperVoiceInputService(_whisperStreamingService).PrechargerAsync();
             if (_planificateurApprentissage != null)
                 await _planificateurApprentissage.VerifierMaintenantAsync();
+            if (_planificateurSamSoir != null)
+                await _planificateurSamSoir.VerifierMaintenantAsync();
             StatusTextBlock.Text = llmOk
-                ? $"⏰ Prêt pour la journée ({DateTime.Now:HH'h'mm}) : moteur local et dictée chargés."
+                ? $"⏰ Prêt pour la journée ({DateTime.Now:HH'h'mm}) : moteurs locaux et dictée chargés."
                 : $"⚠️ Réveil du matin : moteur local non démarré ({llmMessage}).";
+            Services.Systeme.FermetureSoirService.Journaliser(llmOk
+                ? "✅ Réveil du matin terminé : moteurs chargés et prêts."
+                : $"⚠️ Réveil du matin : moteur local non démarré ({llmMessage}).");
         }
         catch (Exception ex)
         {
             StatusTextBlock.Text = $"⚠️ Réveil du matin : {ex.Message}";
+            Services.Systeme.FermetureSoirService.Journaliser($"⚠️ Erreur réveil du matin : {ex.Message}");
+        }
+    }
+
+    private async void FermerCabinetBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (_fermetureSoir == null || _fermetureSoir.EnCours) return;
+
+        var rep = MessageBox.Show(
+            "Fermer le cabinet maintenant ?\n\n" +
+            "Élise va effectuer la sauvegarde si nécessaire, décharger proprement les GPU (V100, 5060 Ti, voix), " +
+            "puis mettre le PC en veille (réveil automatique programmé à 8 h 20 le prochain jour de travail).",
+            "Fermer le cabinet (Élise)",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Question);
+
+        if (rep != MessageBoxResult.Yes) return;
+
+        FermerCabinetBtn.IsEnabled = false;
+        try
+        {
+            await _fermetureSoir.FermerCabinetAsync("demande manuelle", avecPreavis: false);
+        }
+        finally
+        {
+            FermerCabinetBtn.IsEnabled = true;
         }
     }
 
@@ -542,6 +581,38 @@ AttestationViewModel.AttestationListRefreshRequested += (s, e) => {
         minuteurReveil.Tick += (_, _) => MettreReveilAJour();
         minuteurReveil.Start();
         Dispatcher.BeginInvoke(MettreReveilAJour, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+
+        // Sam, l'interne silencieux (PLAN_SAM_INTERNE.md) : écoute continue à l'ouverture d'un dossier
+        // en mode Consultation, anticipation sur V100 (Gemma 4) et brouillons du soir sur 5060 Ti (Qwen 4).
+        if (_whisperStreamingService != null)
+        {
+            var samStockage = new Services.Sam.SamStockageService(_pathService);
+            var samAnalyse = new Services.Sam.SamAnalyseService();
+            _samEcoute = new Services.Sam.SamEcouteService(_whisperStreamingService, samStockage, samAnalyse);
+            ConsultationModeContent.InitializeSam(_samEcoute, samStockage, _attestationService);
+
+            _planificateurSamSoir = new Services.Sam.PlanificateurSamSoir(
+                samStockage,
+                samAnalyse,
+                () => BusyService.Instance.IsBusy || _whisperStreamingService?.IsActive == true || ConsultationModeContent.CourrierOccupe);
+            _planificateurSamSoir.Statut += msg => Dispatcher.BeginInvoke(() => StatusTextBlock.Text = msg);
+            _planificateurSamSoir.Demarrer();
+        }
+
+        // Fermeture du soir (rôle d'Élise) : une fois les consultations, l'apprentissage, les brouillons
+        // de Sam et le délai d'inactivité terminés, décharge proprement les GPU puis met le PC en veille S3.
+        _fermetureSoir = new Services.Systeme.FermetureSoirService(
+            medOccupe: () => BusyService.Instance.IsBusy || _whisperStreamingService?.IsActive == true || ConsultationModeContent.CourrierOccupe,
+            apprentissageActifOuEnAttente: () =>
+                (ConsultationModeContent.MemoireCourrier is { } mc && (mc.EnCours || mc.AApprendre().Count > 0))
+                || (_planificateurSamSoir is { } samSoir && (samSoir.EnCours || samSoir.ADesSeancesEnAttente)),
+            sauvegarderAvantVeilleAsync: async () =>
+            {
+                if (_backupScheduler != null)
+                    await _backupScheduler.VerifierEtLancerAsync(forcer: false);
+            });
+        _fermetureSoir.Statut += msg => Dispatcher.BeginInvoke(() => StatusTextBlock.Text = msg);
+        _fermetureSoir.Demarrer();
 
         // Quand une note est sauvegardée depuis Consultation → rafraîchir la liste de notes du mode Console
         ConsultationModeContent.NoteSavedToPatient += (_, _) =>

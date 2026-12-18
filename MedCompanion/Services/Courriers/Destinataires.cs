@@ -52,10 +52,12 @@ namespace MedCompanion.Services.Courriers
     {
         public const string Auto = "Automatique";
 
+        public const string LongueurExhaustive = "Exhaustif (plus de 30 lignes)";
+
         public static readonly string[] Tons = { Auto, "Bienveillant et empathique", "Professionnel neutre",
             "Administratif formel", "Juridique prudent", "Familial et accessible", "Médical technique" };
         public static readonly string[] Longueurs = { Auto, "Court (10 lignes au plus)", "Moyen (10 à 20 lignes)",
-            "Détaillé (20 à 30 lignes)" };
+            "Détaillé (20 à 30 lignes)", LongueurExhaustive };
         public static readonly string[] Formats = { Auto, "Paragraphes", "Liste à puces",
             "Mixte (introduction, liste, conclusion)" };
         public static readonly string[] Prudences = { Auto, "Standard (langage direct)",
@@ -64,13 +66,17 @@ namespace MedCompanion.Services.Courriers
             "Important (à traiter rapidement)", "Standard (délai normal)" };
 
         public bool TonChoisi => Ton != Auto;
+        public bool EstExhaustif => Longueur == LongueurExhaustive;
 
         /// <summary>Les seules options choisies, en règles ; vide si tout est automatique.</summary>
         public string EnRegles()
         {
             var r = new List<string>();
             if (Ton != Auto) r.Add($"- Ton : {Ton} (remplace le ton du destinataire).");
-            if (Longueur != Auto) r.Add($"- Longueur : {Longueur}.");
+            if (Longueur != Auto)
+                r.Add(EstExhaustif
+                    ? $"- Longueur : {Longueur} — développer de manière complète et approfondie, sans se limiter à une seule page."
+                    : $"- Longueur : {Longueur}.");
             if (Format != Auto) r.Add($"- Forme : {Format}.");
             if (Prudence != Auto) r.Add($"- Prudence : {Prudence}.");
             if (Urgence != Auto) r.Add($"- Urgence : {Urgence}. Le dire clairement dans le courrier.");

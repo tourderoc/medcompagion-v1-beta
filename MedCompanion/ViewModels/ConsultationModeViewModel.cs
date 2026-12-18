@@ -8666,6 +8666,52 @@ source: ""MedCompanion""
         }
 
         /// <summary>
+        /// Injecte une proposition de note de suivi rédigée par Sam (Qwen 4) dans l'éditeur
+        /// Consultation de suivi SANS écraser ce que le médecin a déjà coché ou saisi.
+        /// </summary>
+        public void InjecterPropositionSamDansSuivi(
+            System.Collections.Generic.IReadOnlyList<string> puces,
+            System.Collections.Generic.IReadOnlyList<(string locuteur, string citation)> verbatim,
+            string fallbackTexte)
+        {
+            ResetWorkspaceModes();
+            ConsultationType = ConsultationType.Suivi;
+            IsEditingConsultation = true;
+
+            var nouvellesPuces = puces
+                .Where(p => !string.IsNullOrWhiteSpace(p))
+                .Select(p => "- " + p.Trim().TrimStart('-', '•', ' '))
+                .ToList();
+
+            string blocPuces = nouvellesPuces.Count > 0
+                ? string.Join("\n", nouvellesPuces)
+                : (fallbackTexte ?? "").Trim();
+
+            if (!string.IsNullOrWhiteSpace(blocPuces))
+            {
+                if (string.IsNullOrWhiteSpace(Suivi.AIExtraction))
+                    Suivi.AIExtraction = blocPuces;
+                else
+                    Suivi.AIExtraction = Suivi.AIExtraction.TrimEnd() + "\n" + blocPuces;
+            }
+
+            foreach (var (locuteur, citation) in verbatim)
+            {
+                if (string.IsNullOrWhiteSpace(citation)) continue;
+                if (Suivi.Verbatim.Any(v => string.Equals(v.Citation.Trim(), citation.Trim(), StringComparison.OrdinalIgnoreCase)))
+                    continue;
+                Suivi.Verbatim.Add(new VerbatimQuote
+                {
+                    Locuteur = string.IsNullOrWhiteSpace(locuteur) ? "autre" : locuteur,
+                    Citation = citation.Trim()
+                });
+            }
+
+            SuiviStatusMessage = "🩺 Proposition de Sam importée — relisez, ajustez si besoin puis sauvegardez.";
+            OnPropertyChanged(nameof(HasSuiviInProgress));
+        }
+
+        /// <summary>
         /// Abandonne le brouillon de suivi en cours (perd les puces et cases).
         /// </summary>
         private void DiscardSuivi()
