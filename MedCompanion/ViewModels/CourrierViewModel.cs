@@ -967,12 +967,33 @@ public class CourrierViewModel : ViewModelBase
     private static string EnteteYaml(string nomComplet)
         => $"---\npatient: \"{nomComplet}\"\ndate: \"{DateTime.Now:yyyy-MM-ddTHH:mm}\"\ntype: \"courrier\"\nstatus: \"brouillon\"\n---\n\n";
 
+    private static void MarquerStatutEnvoye(string? cheminMd)
+    {
+        if (string.IsNullOrWhiteSpace(cheminMd) || !File.Exists(cheminMd)) return;
+        try
+        {
+            var texte = File.ReadAllText(cheminMd, Encoding.UTF8);
+            var maj = System.Text.RegularExpressions.Regex.Replace(
+                texte,
+                @"^status:\s*""?brouillon""?",
+                "status: \"envoye\"",
+                System.Text.RegularExpressions.RegexOptions.Multiline);
+            if (!string.Equals(texte, maj, StringComparison.Ordinal))
+                File.WriteAllText(cheminMd, maj, Encoding.UTF8);
+        }
+        catch { }
+    }
+
     private void Imprimer()
     {
         if (!Enregistrer()) return;
         foreach (var c in Courriers.Where(c => c.CheminDocx != null))
         {
-            try { Process.Start(new ProcessStartInfo(c.CheminDocx!) { UseShellExecute = true, Verb = "print" }); }
+            try
+            {
+                Process.Start(new ProcessStartInfo(c.CheminDocx!) { UseShellExecute = true, Verb = "print" });
+                MarquerStatutEnvoye(c.CheminMd);
+            }
             catch (Exception ex) { StatusMessage = $"❌ Impression de « {c.Libelle} » impossible : {ex.Message}"; return; }
         }
         StatusMessage = "🖨 Envoyé à l'imprimante.";
@@ -989,6 +1010,7 @@ public class CourrierViewModel : ViewModelBase
                 StatusMessage = $"❌ Conversion PDF de « {c.Libelle} » impossible.";
                 return;
             }
+            MarquerStatutEnvoye(c.CheminMd);
             try { Process.Start(new ProcessStartInfo(pdf) { UseShellExecute = true }); }
             catch (Exception ex) { StatusMessage = $"❌ {ex.Message}"; return; }
         }

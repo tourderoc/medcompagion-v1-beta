@@ -6,6 +6,7 @@ namespace MedCompanion.Services.Sam
     public enum SamEtat
     {
         Inactif,
+        AttenteConfirmation,
         Ecoute,
         PauseDictee,
         PauseSilence,
@@ -111,5 +112,8 @@ namespace MedCompanion.Services.Sam
         public bool EstExcluPatient { get; init; }
         public bool GenerationSuiviEnCours { get; init; }
         public SamBrouillon? PropositionSuivi { get; init; }
+        public string ContexteResume { get; init; } = "";
+        public bool CarteIncomplete { get; init; }
+        public string AttenteConfirmationMessage { get; init; } = "";
     }
 }

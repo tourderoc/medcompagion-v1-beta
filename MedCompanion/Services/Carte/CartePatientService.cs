@@ -183,7 +183,8 @@ namespace MedCompanion.Services.Carte
         private static BlocCarte Famille(CartePatient carte, JsonElement? p, FormulaireData? f,
                                          Dictionary<string, string> premiere, CompletionCarte? completion)
         {
-            var bloc = new BlocCarte("👪", "Famille", "admin + 1ère consult.");
+            var bloc = new BlocCarte("👪", "Famille", "famille",
+                accentHex: "#2563EB", fondHex: "#EFF6FF", bordureHex: "#BFDBFE");
             var familleTexte = premiere.GetValueOrDefault("famille", "");
 
             // Situation : admin, puis formulaire d'admission, puis la 1ère consultation.
@@ -292,7 +293,8 @@ namespace MedCompanion.Services.Carte
             {
                 // Les dossiers anciens ont une 1ère consultation en texte libre : ce que Med en a
                 // extrait et que le médecin a validé, sinon rien.
-                var blocNotes = new BlocCarte("🎯", "Motif", "notes validées");
+                var blocNotes = new BlocCarte("🎯", "Motif", "notes",
+                    accentHex: "#7C3AED", fondHex: "#F5F3FF", bordureHex: "#DDD6FE");
                 if (completion?.Champ("motif") is { } mo) blocNotes.Ajouter("", Tronquer(AvecNote(mo), 110));
                 else { blocNotes.Manque("", "pas de 1ère consultation structurée — à extraire des notes"); carte.ChampsManquants.Add("motif"); }
                 if (completion?.Champ("oriente_par") is { } op) blocNotes.Ajouter("Orienté par", Tronquer(op.Valeur, 70));
@@ -300,7 +302,8 @@ namespace MedCompanion.Services.Carte
                 return blocNotes;
             }
 
-            var bloc = new BlocCarte("🎯", "Motif", "1ère consult.");
+            var bloc = new BlocCarte("🎯", "Motif", "1ère consult.",
+                accentHex: "#7C3AED", fondHex: "#F5F3FF", bordureHex: "#DDD6FE");
 
             var motif = PremiereLigne(premiere.GetValueOrDefault("motif", ""));
             if (motif.Length > 0) bloc.Ajouter("", Tronquer(motif, 90));
@@ -316,7 +319,8 @@ namespace MedCompanion.Services.Carte
 
         private static BlocCarte BlocSuivi(string dossierPatient, Suivi suivi)
         {
-            var bloc = new BlocCarte("📅", "Suivi", "dossier + agenda");
+            var bloc = new BlocCarte("📅", "Suivi", "dossier · agenda",
+                accentHex: "#0D9488", fondHex: "#F0FDFA", bordureHex: "#99F6E4");
             int seances = Fichiers(dossierPatient, "cartographies", "*_cartographie.md").Count
                         + Fichiers(dossierPatient, "environnement", "*_environnement.md").Count;
             var nb = suivi.ConsultationsTexte.Length > 0 ? suivi.ConsultationsTexte : "aucune consultation";
@@ -381,7 +385,8 @@ namespace MedCompanion.Services.Carte
         private static BlocCarte Bilans(string dossierPatient, string info,
                                         out List<(DateTime date, string texte, string chemin)> enAttenteSortie)
         {
-            var bloc = new BlocCarte("🧪", "Bilans", "documents + courriers + ordonnances");
+            var bloc = new BlocCarte("🧪", "Bilans", "bilans",
+                accentHex: "#4F46E5", fondHex: "#EEF2FF", bordureHex: "#C7D2FE");
             var auteurs = LireIntervenants(info)
                 .Where(i => !string.IsNullOrWhiteSpace(i.SourceDocument))
                 .GroupBy(i => i.SourceDocument!, StringComparer.OrdinalIgnoreCase)
@@ -472,7 +477,8 @@ namespace MedCompanion.Services.Carte
                     @"^[^\p{L}\p{N}]+", "").Trim();
                 var objet = Regex.Match(texte, @"^#*\s*Objet\s*:\s*(.+)$", RegexOptions.Multiline | RegexOptions.IgnoreCase)
                                  .Groups[1].Value.Trim().Trim('*');
-                bool brouillon = Regex.IsMatch(texte, @"^status:\s*""?brouillon", RegexOptions.Multiline);
+                bool brouillon = Regex.IsMatch(texte, @"^status:\s*""?brouillon", RegexOptions.Multiline)
+                                 && !File.Exists(Path.ChangeExtension(md, ".pdf"));
                 liste.Add(new Courrier(date, dest, objet, brouillon, md));
             }
 
@@ -488,7 +494,8 @@ namespace MedCompanion.Services.Carte
 
         private static BlocCarte Courriers(string dossierPatient)
         {
-            var bloc = new BlocCarte("✉️", "Courriers", "courriers");
+            var bloc = new BlocCarte("✉️", "Courriers", "courriers",
+                accentHex: "#0284C7", fondHex: "#F0F9FF", bordureHex: "#BAE6FD");
             var courriers = LireCourriers(dossierPatient);
             if (courriers.Count == 0)
             {
@@ -510,37 +517,53 @@ namespace MedCompanion.Services.Carte
 
         private static BlocCarte Traitement(string dossierPatient)
         {
-            var bloc = new BlocCarte("💊", "Traitement", "ordonnances Med");
+            var bloc = new BlocCarte("💊", "Traitement", "ordonnances",
+                accentHex: "#059669", fondHex: "#ECFDF5", bordureHex: "#A7F3D0");
             var derniere = Fichiers(dossierPatient, "ordonnances", "MED_*.md")
                 .OrderByDescending(f => DateDuNomCompact(Path.GetFileName(f)) ?? File.GetLastWriteTime(f))
                 .FirstOrDefault();
 
-            if (derniere == null)
+            // Chercher aussi la dernière ordonnance sécurisée Doctolib archivée par Sam dans documents/ordonnances/
+            var derniereDoctolib = Fichiers(dossierPatient, Path.Combine("documents", "ordonnances"), "*.pdf")
+                .OrderByDescending(f => DateDuNom(Path.GetFileName(f)) ?? File.GetLastWriteTime(f))
+                .FirstOrDefault();
+
+            if (derniere == null && derniereDoctolib == null)
             {
-                bloc.Manque("", "aucune ordonnance dans Med");
-                bloc.Manque("", "(les ordonnances sécurisées Doctolib n'y figurent pas)");
+                bloc.Manque("", "aucune ordonnance au dossier");
                 return bloc;
             }
 
-            string texte;
-            try { texte = File.ReadAllText(derniere, Encoding.UTF8); } catch { texte = ""; }
-            var lignes = texte.Replace("\r", "").Split('\n').Select(l => l.Trim()).ToList();
-
-            // Un médicament : une ligne entièrement en gras, sauf les intitulés « **Date :** » et suivants.
-            for (int i = 0; i < lignes.Count; i++)
+            if (derniere != null)
             {
-                var m = Regex.Match(lignes[i], @"^\*\*([^*:]+)\*\*$");
-                if (!m.Success) continue;
-                var poso = lignes.Skip(i + 1).Take(4)
-                    .Select(l => Regex.Match(l, @"^\*\*Posologie\s*:\*\*\s*(.+)$", RegexOptions.IgnoreCase))
-                    .FirstOrDefault(x => x.Success)?.Groups[1].Value.Trim() ?? "";
-                bloc.Ajouter("", Tronquer(m.Groups[1].Value.Trim(), 50) + (poso.Length > 0 ? $" — {poso}" : ""), derniere);
-                if (bloc.Lignes.Count >= MaxLignesListe) break;
+                string texte;
+                try { texte = File.ReadAllText(derniere, Encoding.UTF8); } catch { texte = ""; }
+                var lignes = texte.Replace("\r", "").Split('\n').Select(l => l.Trim()).ToList();
+
+                // Un médicament : une ligne entièrement en gras, sauf les intitulés « **Date :** » et suivants.
+                for (int i = 0; i < lignes.Count; i++)
+                {
+                    var m = Regex.Match(lignes[i], @"^\*\*([^*:]+)\*\*$");
+                    if (!m.Success) continue;
+                    var poso = lignes.Skip(i + 1).Take(4)
+                        .Select(l => Regex.Match(l, @"^\*\*Posologie\s*:\*\*\s*(.+)$", RegexOptions.IgnoreCase))
+                        .FirstOrDefault(x => x.Success)?.Groups[1].Value.Trim() ?? "";
+                    bloc.Ajouter("", Tronquer(m.Groups[1].Value.Trim(), 50) + (poso.Length > 0 ? $" — {poso}" : ""), derniere);
+                    if (bloc.Lignes.Count >= MaxLignesListe) break;
+                }
+
+                var date = DateDuNomCompact(Path.GetFileName(derniere)) ?? File.GetLastWriteTime(derniere);
+                if (bloc.Lignes.Count == 0) bloc.Manque("", "dernière ordonnance illisible");
+                bloc.Ajouter("Ordonnance Med", date.ToString("dd/MM/yyyy"), derniere);
             }
 
-            var date = DateDuNomCompact(Path.GetFileName(derniere)) ?? File.GetLastWriteTime(derniere);
-            if (bloc.Lignes.Count == 0) bloc.Manque("", "dernière ordonnance illisible");
-            bloc.Ajouter("Ordonnance du", date.ToString("dd/MM/yyyy"), derniere);
+            if (derniereDoctolib != null)
+            {
+                var dateDoc = DateDuNom(Path.GetFileName(derniereDoctolib)) ?? File.GetLastWriteTime(derniereDoctolib);
+                var estSecu = Path.GetFileName(derniereDoctolib).Contains("Securisee", StringComparison.OrdinalIgnoreCase);
+                bloc.Ajouter(estSecu ? "🔐 Sécurisée (Doctolib)" : "📄 Doctolib",
+                    $"{dateDoc:dd/MM/yyyy}", derniereDoctolib);
+            }
             return bloc;
         }
 
@@ -596,7 +619,8 @@ namespace MedCompanion.Services.Carte
 
         private static BlocCarte Autour(JsonElement? p, string info)
         {
-            var bloc = new BlocCarte("🤝", "Autour de l'enfant", "admin · intervenants");
+            var bloc = new BlocCarte("🤝", "Autour de l'enfant", "intervenants",
+                accentHex: "#475569", fondHex: "#F8FAFC", bordureHex: "#CBD5E1");
             foreach (var i in LireIntervenants(info).Take(MaxLignesListe))
             {
                 var ville = string.IsNullOrWhiteSpace(i.Ville) ? "" : $", {Tronquer(i.Ville!, 25)}";
@@ -656,7 +680,8 @@ namespace MedCompanion.Services.Carte
         private static BlocCarte PointsOuverts(CartePatient carte, string dossierPatient, Suivi suivi,
                                                List<(DateTime date, string texte, string chemin)> bilansEnAttente)
         {
-            var bloc = new BlocCarte("⚑", "Points ouverts", "règles, sans IA");
+            var bloc = new BlocCarte("⚑", "Points ouverts", "à suivre",
+                accentHex: "#D97706", fondHex: "#FFFBEB", bordureHex: "#FCD34D");
             var aujourdhui = DateTime.Today;
 
             // 1. Bilans demandés et pas reçus après 3 semaines : à relancer. Pas une demande restée
@@ -680,8 +705,8 @@ namespace MedCompanion.Services.Carte
                         : $"Ordonnance du {date:dd/MM} terminée le {finTraitement:dd/MM}", chemin);
             }
 
-            // 3. Courriers restés en brouillon.
-            foreach (var c in brouillons.Take(2))
+            // 3. Courriers récents (< 15 jours) restés en brouillon sans PDF exporté.
+            foreach (var c in brouillons.Where(c => (aujourdhui - c.date.Date).TotalDays <= 14).Take(2))
                 bloc.Ajouter("", $"Courrier du {c.date:dd/MM} resté en brouillon"
                                  + (c.objet.Length > 0 ? $" ({Tronquer(c.objet, 40)})" : ""), c.chemin);
 

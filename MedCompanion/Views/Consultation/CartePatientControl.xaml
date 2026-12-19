@@ -14,14 +14,14 @@
              Runs en OneWay : un Run se lie en TwoWay par défaut, ce qui lève une exception sur une
              propriété en lecture seule (constaté le 24/09/2026 dans l'agenda). -->
         <DataTemplate x:Key="LigneTemplate" DataType="{x:Type carte:LigneCarte}">
-            <TextBlock TextWrapping="Wrap" FontSize="12.5" LineHeight="18" Margin="0,0,0,1"
+            <TextBlock TextWrapping="Wrap" FontSize="12.5" LineHeight="18" Margin="0,0,0,2.5"
                        Tag="{Binding Source, Mode=OneWay}" MouseLeftButtonUp="Ligne_Click">
                 <TextBlock.Style>
                     <Style TargetType="TextBlock">
-                        <Setter Property="Foreground" Value="#1E293B"/>
+                        <Setter Property="Foreground" Value="#0F172A"/>
                         <Style.Triggers>
                             <DataTrigger Binding="{Binding Vide}" Value="True">
-                                <Setter Property="Foreground" Value="#A0AEC0"/>
+                                <Setter Property="Foreground" Value="#64748B"/>
                                 <Setter Property="FontStyle" Value="Italic"/>
                             </DataTrigger>
                             <!-- Une ligne qui a un document source s'ouvre au clic -->
@@ -36,23 +36,33 @@
                         </Style.Triggers>
                     </Style>
                 </TextBlock.Style>
-                <Run Text="{Binding LibelleAvecDeuxPoints, Mode=OneWay}" FontWeight="SemiBold"/><Run Text="{Binding Valeur, Mode=OneWay}"/>
+                <Run Text="{Binding LibelleAvecDeuxPoints, Mode=OneWay}" FontWeight="Bold"/><Run Text="{Binding Valeur, Mode=OneWay}"/>
             </TextBlock>
         </DataTemplate>
 
-        <!-- Un bloc : icône, titre, origine des informations, puis ses lignes -->
+        <!-- Un bloc : liseré gauche coloré 4px, fond teinté léger, titre contrasté -->
         <DataTemplate x:Key="BlocTemplate" DataType="{x:Type carte:BlocCarte}">
-            <Border Background="White" BorderBrush="#DFE6EE" BorderThickness="1" CornerRadius="10" Padding="11,8,11,8">
-                <StackPanel>
-                    <DockPanel Margin="0,0,0,5" LastChildFill="False">
-                        <TextBlock DockPanel.Dock="Left" FontSize="12.5" FontWeight="Bold" Foreground="#0F4C5C">
-                            <Run Text="{Binding Icone, Mode=OneWay}"/><Run Text=" "/><Run Text="{Binding Titre, Mode=OneWay}"/>
-                        </TextBlock>
-                        <TextBlock DockPanel.Dock="Right" Text="{Binding Origine}" FontSize="9.5" Foreground="#A0AEC0"
-                                   VerticalAlignment="Center"/>
-                    </DockPanel>
-                    <ItemsControl ItemsSource="{Binding Lignes}" ItemTemplate="{StaticResource LigneTemplate}"/>
-                </StackPanel>
+            <Border Background="{Binding FondHex, Mode=OneWay}"
+                    BorderBrush="{Binding BordureHex, Mode=OneWay}"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    ClipToBounds="True">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="4"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Rectangle Grid.Column="0" Fill="{Binding AccentHex, Mode=OneWay}"/>
+                    <StackPanel Grid.Column="1" Margin="10,8,10,8">
+                        <DockPanel Margin="0,0,0,5" LastChildFill="False">
+                            <TextBlock DockPanel.Dock="Left" FontSize="13" FontWeight="Bold"
+                                       Foreground="{Binding AccentHex, Mode=OneWay}">
+                                <Run Text="{Binding Icone, Mode=OneWay}"/><Run Text=" "/><Run Text="{Binding Titre, Mode=OneWay}"/>
+                            </TextBlock>
+                        </DockPanel>
+                        <ItemsControl ItemsSource="{Binding Lignes}" ItemTemplate="{StaticResource LigneTemplate}"/>
+                    </StackPanel>
+                </Grid>
             </Border>
         </DataTemplate>
     </UserControl.Resources>
@@ -130,13 +140,15 @@
 
                             <!-- L'enfant, au centre -->
                             <Border x:Name="Centre" Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="3"
-                                    HorizontalAlignment="Center" Width="320" Margin="0,4,0,14"
-                                    Background="#EAF4F7" BorderBrush="#5F9EAE" BorderThickness="2" CornerRadius="14"
+                                    HorizontalAlignment="Center" Width="330" Margin="0,4,0,14"
+                                    Background="#EFF6FF" BorderBrush="#1D4ED8" BorderThickness="2" CornerRadius="14"
                                     Padding="14,10">
                                 <StackPanel>
-                                    <TextBlock Text="{Binding Carte.Nom}" FontSize="19" FontWeight="Bold"
+                                    <TextBlock Text="{Binding Carte.Nom}" FontSize="20" FontWeight="Bold"
+                                               Foreground="#0F172A"
                                                HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
-                                    <TextBlock Text="{Binding Carte.AgeNaissance}" FontSize="12.5" Foreground="#64748B"
+                                    <TextBlock Text="{Binding Carte.AgeNaissance}" FontSize="12.5" Foreground="#1E40AF"
+                                               FontWeight="SemiBold"
                                                HorizontalAlignment="Center" Margin="0,2,0,0"/>
                                     <TextBlock Text="{Binding Carte.Scolarite}" FontSize="12.5" HorizontalAlignment="Center"
                                                TextAlignment="Center" TextWrapping="Wrap" Margin="0,5,0,0">
@@ -145,7 +157,7 @@
                                                 <Setter Property="Foreground" Value="#1E293B"/>
                                                 <Style.Triggers>
                                                     <DataTrigger Binding="{Binding Carte.ScolariteVide}" Value="True">
-                                                        <Setter Property="Foreground" Value="#A0AEC0"/>
+                                                        <Setter Property="Foreground" Value="#64748B"/>
                                                         <Setter Property="FontStyle" Value="Italic"/>
                                                     </DataTrigger>
                                                 </Style.Triggers>

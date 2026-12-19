@@ -1739,6 +1739,7 @@ namespace MedCompanion.Dialogs
                 FermetureSoirJournalTextBox.Text = Services.Systeme.FermetureSoirService.LireJournal(20);
 
                 SamActifCheckBox.IsChecked = s.SamActif;
+                SamCaptureOrdonnanceAutoCheckBox.IsChecked = s.SamCaptureOrdonnanceAuto;
                 SelectionnerTagCombo(SamPauseSilenceCombo, s.SamPauseSilenceMinutes, defautIndex: 1);
                 SamJournalTextBox.Text = Services.Sam.SamStockageService.LireJournal(20);
             }
@@ -1767,6 +1768,7 @@ namespace MedCompanion.Dialogs
                 }
 
                 _viewModel.Settings.SamActif = SamActifCheckBox.IsChecked ?? true;
+                _viewModel.Settings.SamCaptureOrdonnanceAuto = SamCaptureOrdonnanceAutoCheckBox.IsChecked ?? true;
                 if (SamPauseSilenceCombo.SelectedItem is ComboBoxItem itemSilence &&
                     int.TryParse(itemSilence.Tag?.ToString(), out var silenceMin))
                 {

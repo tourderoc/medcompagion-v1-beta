@@ -511,6 +511,12 @@ namespace MedCompanion.Views.Consultation
             AnalyzeButton_Click(this, new RoutedEventArgs());
         }
 
+        /// <summary>Vrai quand Doctolib est actuellement embarqué et visible dans le cadre Bureau.</summary>
+        public bool EstDoctolibVisible =>
+            IsVisible
+            && _embeddedWindowHandle != IntPtr.Zero
+            && (_viewModel?.SelectedTool?.Contains("Doctolib", StringComparison.OrdinalIgnoreCase) ?? false);
+
         /// <summary>
         /// Capture la zone centrale (fenêtre embarquée) et retourne les bytes PNG.
         /// Utilisé par le dialog d'import Doctolib.

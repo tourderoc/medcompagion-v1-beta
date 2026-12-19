@@ -8625,8 +8625,9 @@ source: ""MedCompanion""
                 File.WriteAllText(filePath, noteContent, System.Text.Encoding.UTF8);
                 SuiviStatusMessage = $"✅ Note sauvegardée : {Path.GetFileName(filePath)}";
 
-                // Rafraîchir le dossier patient pour faire apparaître la nouvelle note immédiatement
+                // Rafraîchir le dossier patient (et la Carte si visible) immédiatement
                 await RefreshConsultationNotesAsync();
+                if (IsCarteVisible) await RafraichirCarteAsync();
 
                 // Sortir du mode édition et retourner au hub
                 IsEditingConsultation = false;

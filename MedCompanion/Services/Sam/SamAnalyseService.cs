@@ -50,8 +50,13 @@ namespace MedCompanion.Services.Sam
             }
 
             RÈGLES STRICTES :
-            1. "nouveaux_points" : 0 à 3 puces très courtes UNIQUEMENT pour des faits cliniques NOUVEAUX présents dans le nouveau tronçon (ne répète pas ce qui est déjà dans les notes prises). N'invente RIEN. Si le tronçon est du bavardage ou du jeu ordinaire sans fait clinique, mets [].
-            2. Adapte ton jugement à l'ÂGE de l'enfant : chez un jeune enfant (< 8 ans), le jeu symbolique, imaginaire (animaux, personnages, jouets, Noël) ou le fait de compter est un comportement normal — ne le sur-pathologise JAMAIS (ne parle pas de « discours désorganisé » ou d'« associations inhabituelles » sur un simple jeu).
+            1. "nouveaux_points" : 0 à 3 puces très courtes UNIQUEMENT pour des faits cliniques NOUVEAUX présents dans le NOUVEAU TRONÇON (ne répète pas ce qui est déjà dans les notes prises). N'invente RIEN.
+            2. UTILISE LE CONTEXTE DU DOSSIER UNIQUEMENT POUR COMPRENDRE ET RELATIVISER :
+               - Ne recopie JAMAIS un fait ancien du contexte s'il n'est pas réellement abordé dans le NOUVEAU TRONÇON.
+               - Relativise chaque propos selon l'ÂGE, la SCOLARITÉ, le CADRE DE VIE (ex. famille d'accueil, séparation) et le MOTIF DU SUIVI.
+               - Ignore les digressions anodines sans portée clinique (ex. bricolage de Noël, jouets ordinaires, jeu symbolique normal chez un jeune enfant < 8 ans) : ne sur-pathologise JAMAIS.
+               - En revanche, repère ce qui touche le motif ou le contexte (ex. repérage temporel, visites/appels parentaux, sommeil, humeur, scolarité, traitement, tolérance, ou réponse à un « point ouvert » comme médecin traitant / bilan en attente).
+               - Si le tronçon ne contient que du bavardage ou du jeu ordinaire sans portée clinique, mets [].
             3. "anticipations" : 0 à 2 éléments max, UNIQUEMENT sur demande ou décision EXPLICITE dans le nouveau tronçon (jamais si nié) :
                - "attestation_presence" : attestation de présence / justificatif employeur ou école.
                - "courrier_ecg" : ECG ou avis cardiologique avant traitement.
@@ -84,6 +89,7 @@ namespace MedCompanion.Services.Sam
             string? prenomPatient,
             string? ageTexte,
             string? horaireRdv,
+            string? contexteDossier = null,
             CancellationToken ct = default)
         {
             if (string.IsNullOrWhiteSpace(nouveauTroncon))
@@ -104,10 +110,15 @@ namespace MedCompanion.Services.Sam
             if (!string.IsNullOrWhiteSpace(ageTexte))
                 identite += $" ({ageTexte})";
 
+            var blocContexte = string.IsNullOrWhiteSpace(contexteDossier)
+                ? ""
+                : $"CONTEXTE DU DOSSIER (pour comprendre et relativiser UNIQUEMENT — ne jamais recopier) :\n{contexteDossier}\n\n";
+
             var userMsg =
                 $"Patient : {identite}" +
                 (string.IsNullOrWhiteSpace(horaireRdv) ? "" : $" | Créneau agenda : {horaireRdv}") +
                 $" | Heure actuelle : {DateTime.Now:HH'h'mm}\n\n" +
+                blocContexte +
                 $"NOTES DÉJÀ PRISES :\n{notesBloc}\n\n" +
                 $"NOUVEAU TRONÇON ENTENDU :\n<<<\n{troncon}\n>>>";
 
@@ -140,6 +151,7 @@ namespace MedCompanion.Services.Sam
             DateTime dateSeance,
             IReadOnlyList<string> pointsTempsReel,
             string transcriptionBrute,
+            string? contexteComplet = null,
             CancellationToken ct = default)
         {
             try
@@ -173,9 +185,17 @@ namespace MedCompanion.Services.Sam
                 blocSegment.AppendLine($"Patient : {patientNom}" + (string.IsNullOrWhiteSpace(ageTexte) ? "" : $" ({ageTexte})"));
                 blocSegment.AppendLine($"Date de la consultation : {dateSeance:dd/MM/yyyy à HH'h'mm}");
                 blocSegment.AppendLine("RAPPEL CLINIQUE SUR L'ÂGE : chez un jeune enfant (< 8 ans), le jeu symbolique, imaginaire (animaux, personnages, jouets) ou le fait de compter est un jeu normal — ne le qualifie jamais de discours désorganisé ni d'associations inhabituelles.");
-                if (pointsTempsReel.Count > 0)
+                if (!string.IsNullOrWhiteSpace(contexteComplet))
                 {
                     blocSegment.AppendLine();
+                    blocSegment.AppendLine("===== CONTEXTE DU DOSSIER (pour comprendre et relativiser UNIQUEMENT — NE JAMAIS recopier un fait qui n'a pas été abordé dans l'échange du jour) =====");
+                    blocSegment.AppendLine(contexteComplet.Trim());
+                    blocSegment.AppendLine("===== FIN DU CONTEXTE DU DOSSIER =====");
+                }
+                blocSegment.AppendLine();
+                blocSegment.AppendLine("===== ÉCHANGE DU JOUR (SEULE SOURCE AUTORISÉE POUR LA NOTE) =====");
+                if (pointsTempsReel.Count > 0)
+                {
                     blocSegment.AppendLine("Notes incrémentales relevées en séance :");
                     foreach (var pt in pointsTempsReel)
                         blocSegment.AppendLine($"- {pt}");

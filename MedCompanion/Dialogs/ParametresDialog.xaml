@@ -1520,6 +1520,25 @@
                             </Grid>
                         </Border>
 
+                        <Border Background="#FAF5FF" BorderBrush="#D8B4FE" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,0,0,10">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,0,10,0">
+                                    <TextBlock Text="🔐 Détecter automatiquement les ordonnances imprimées sur Doctolib"
+                                               FontWeight="SemiBold" FontSize="12.5" Foreground="#581C87"/>
+                                    <TextBlock Text="Surveille les impressions vers l'imprimante physique, lit l'ordonnance avec Qwen 4 Vision et propose en 1 clic le classement + la note traitement."
+                                               TextWrapping="Wrap" FontSize="11" Foreground="Gray"/>
+                                </StackPanel>
+                                <CheckBox x:Name="SamCaptureOrdonnanceAutoCheckBox"
+                                          Grid.Column="1"
+                                          VerticalAlignment="Center"
+                                          IsChecked="True"/>
+                            </Grid>
+                        </Border>
+
                         <TextBlock Text="Mettre Sam en pause après un silence continu de" FontWeight="Bold" Margin="0,0,0,8"/>
                         <ComboBox x:Name="SamPauseSilenceCombo"
                                   Padding="8,6" FontSize="12" Margin="0,0,0,16">

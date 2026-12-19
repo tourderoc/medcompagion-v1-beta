@@ -441,10 +441,13 @@ namespace MedCompanion.Services.LLM
                     // pool de checkpoints 4 Go et cache de 6 dossiers/conversations en RAM verrouillée (4 Go).
                     var ramTotaleGo = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / (1024.0 * 1024.0 * 1024.0);
                     var mode64Go = ramTotaleGo >= 48.0;
-                    var checkpointPoolMib = mode64Go ? 4096 : 512;
+                    // Marge confortable sur 64 Go avec Chrome + Doctolib + Gemma V100 + Whisper :
+                    // 20 Go n-gram en RAM + pool 1 Go + cache conversations 1 Go + garde 3 Go.
+                    var checkpointPoolMib = mode64Go ? 1024 : 512;
                     var options64Go = mode64Go
-                        ? "--ple-io ram --conversation-cache-mib 4096 --conversation-cache-slots 6 "
+                        ? "--ple-io ram --conversation-cache-mib 1024 --conversation-cache-slots 4 "
                         : "";
+                    var ramReserveMib = mode64Go ? 3072 : 4096;
 
                     // Profil d'experts appris sur les vraies consultations FR du cabinet (rechargé dès le 1er appel).
                     var profilExperts = Path.Combine(
@@ -458,7 +461,7 @@ namespace MedCompanion.Services.LLM
                         WorkingDirectory       = basaltRoot,
                         Arguments              = $"serve \"{profile.ModelPath}\" --gpu 0 --port {Port} --kv int8 " +
                                                  $"--max-context {ctxEffectif} --max-running {_maxRunning} " +
-                                                 $"--vram-reserve-mib 700 --ram-reserve-mib 6144 " +
+                                                 $"--vram-reserve-mib 700 --ram-reserve-mib {ramReserveMib} " +
                                                  $"--checkpoint-pool-mib {checkpointPoolMib} " +
                                                  options64Go +
                                                  $"--expert-profile-save \"{profilExperts}\" " +

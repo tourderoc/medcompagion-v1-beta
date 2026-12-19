@@ -33,11 +33,15 @@ namespace MedCompanion.Models.Carte
     /// <summary>Un bloc de la carte, à place fixe autour de l'enfant.</summary>
     public class BlocCarte
     {
-        public BlocCarte(string icone, string titre, string origine)
+        public BlocCarte(string icone, string titre, string origine,
+                         string accentHex = "#0F4C5C", string fondHex = "#FFFFFF", string bordureHex = "#DFE6EE")
         {
             Icone = icone;
             Titre = titre;
             Origine = origine;
+            AccentHex = accentHex;
+            FondHex = fondHex;
+            BordureHex = bordureHex;
         }
 
         public string Icone { get; }
@@ -45,6 +49,10 @@ namespace MedCompanion.Models.Carte
 
         /// <summary>D'où le bloc tient ses informations (« admin + 1ère consult. »).</summary>
         public string Origine { get; }
+
+        public string AccentHex { get; set; }
+        public string FondHex { get; set; }
+        public string BordureHex { get; set; }
 
         public List<LigneCarte> Lignes { get; } = new();
 

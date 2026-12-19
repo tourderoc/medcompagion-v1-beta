@@ -737,24 +737,142 @@ public partial class MainWindow : Window
         }
     }
 
-    private async void BureauCaptureOrdonnanceBtn_Click(object sender, RoutedEventArgs e)
-    {
-        if (_selectedPatient == null)
-        {
-            MessageBox.Show(
-                "Sélectionnez un patient avant de capturer une ordonnance.",
-                "Capture Ordonnance",
-                MessageBoxButton.OK,
-                MessageBoxImage.Information);
-            return;
-        }
+    private bool _dialogOrdonnanceSamOuvert;
 
+    /// <summary>
+    /// Appelé automatiquement par SamOrdonnanceWatcherService lorsqu'une impression Doctolib
+    /// est identifiée comme une ordonnance par Qwen 4 Vision.
+    /// </summary>
+    private async void TraiterOrdonnanceDetecteeParSamAsync(Services.Sam.SamOrdonnanceAnalyse analyse)
+    {
+        if (_dialogOrdonnanceSamOuvert) return;
+        _dialogOrdonnanceSamOuvert = true;
         try
         {
-            StatusTextBlock.Text = "📸 Capture de l'ordonnance Doctolib en cours...";
+            var dlg = new Dialogs.SamOrdonnanceConfirmDialog(analyse, _patientIndex.GetAllPatients())
+            {
+                Owner = this
+            };
+
+            if (dlg.ShowDialog() != true || dlg.PatientSelectionne == null)
+            {
+                StatusTextBlock.Text = "🖨️ Ordonnance Doctolib ignorée.";
+                return;
+            }
+
+            await ArchiverOrdonnanceSamAsync(
+                dlg.PatientSelectionne,
+                analyse.ImagePng,
+                dlg.EstSecurisee,
+                dlg.TexteTraitement,
+                dlg.CreerNote,
+                analyse.ImprimanteNom);
+        }
+        catch (Exception ex)
+        {
+            StatusTextBlock.Text = $"❌ Erreur classement ordonnance : {ex.Message}";
+            StatusTextBlock.Foreground = new SolidColorBrush(Colors.Red);
+        }
+        finally
+        {
+            _dialogOrdonnanceSamOuvert = false;
+        }
+    }
+
+    private async Task ArchiverOrdonnanceSamAsync(
+        PatientIndexEntry patient,
+        byte[] imagePng,
+        bool estSecurisee,
+        string texteTraitement,
+        bool creerNote,
+        string sourceImpression)
+    {
+        var patientName = patient.NomComplet;
+        var documentsDir = _pathService.GetDocumentsDirectory(patientName);
+        var ordonnancesDir = Path.Combine(documentsDir, DocumentCategories.Ordonnances);
+        Directory.CreateDirectory(ordonnancesDir);
+
+        var now = DateTime.Now;
+        var suffixe = estSecurisee ? "Ordonnance_Securisee" : "Ordonnance_Doctolib";
+        var baseFileName = $"{now:yyyy-MM-dd_HHmm}_{suffixe}";
+        var pdfPath = Path.Combine(ordonnancesDir, $"{baseFileName}.pdf");
+
+        int version = 2;
+        while (File.Exists(pdfPath))
+        {
+            pdfPath = Path.Combine(ordonnancesDir, $"{baseFileName}-v{version}.pdf");
+            version++;
+        }
+
+        using (var pdfDoc = new PdfSharp.Pdf.PdfDocument())
+        {
+            var page = pdfDoc.AddPage();
+            using var ms = new MemoryStream(imagePng);
+            using var xImage = PdfSharp.Drawing.XImage.FromStream(ms);
+            page.Width = PdfSharp.Drawing.XUnit.FromPoint(xImage.PointWidth);
+            page.Height = PdfSharp.Drawing.XUnit.FromPoint(xImage.PointHeight);
+            using var xGraphics = PdfSharp.Drawing.XGraphics.FromPdfPage(page);
+            xGraphics.DrawImage(xImage, 0, 0);
+            pdfDoc.Save(pdfPath);
+        }
+
+        var pdfFileName = Path.GetFileName(pdfPath);
+        var premiereLigneMed = string.IsNullOrWhiteSpace(texteTraitement)
+            ? ""
+            : texteTraitement.Split('\n', StringSplitOptions.RemoveEmptyEntries)[0].Trim().TrimStart('•', '-', ' ');
+        var typeDoc = estSecurisee ? "Ordonnance sécurisée" : "Ordonnance";
+        var docSummary = string.IsNullOrWhiteSpace(premiereLigneMed)
+            ? $"{typeDoc} émise via Doctolib le {now:dd/MM/yyyy à HH:mm}"
+            : $"{typeDoc} ({premiereLigneMed}) émise via Doctolib le {now:dd/MM/yyyy à HH:mm}";
+
+        await _documentService.RegisterOrdonnanceSecuriseeAsync(pdfPath, patientName, docSummary);
+
+        if (creerNote)
+        {
+            var noteContent = new StringBuilder();
+            noteContent.AppendLine($"# {typeDoc} (Doctolib)");
+            noteContent.AppendLine();
+            noteContent.AppendLine($"- **Date et heure :** {now:dd/MM/yyyy à HH:mm}");
+            noteContent.AppendLine($"- **Patient :** {patient.Prenom} {patient.Nom}");
+            noteContent.AppendLine($"- **Type d'acte :** {(estSecurisee ? "Prescription sécurisée (stupéfiants / 28 j)" : "Prescription médicale")} émise sur Doctolib");
+            noteContent.AppendLine($"- **Document archivé :** `{pdfFileName}` (Documents ➔ Ordonnances)");
+            if (!string.IsNullOrWhiteSpace(texteTraitement))
+            {
+                noteContent.AppendLine();
+                noteContent.AppendLine("### Traitement prescrit");
+                noteContent.AppendLine(texteTraitement);
+            }
+
+            _storageService.SaveStructuredNote(
+                patientName,
+                noteContent.ToString(),
+                $"{typeDoc} ({now:dd/MM/yyyy})");
+        }
+
+        Services.Sam.SamStockageService.Journaliser(
+            $"✅ {typeDoc} archivée dans Documents/Ordonnances ({sourceImpression}, note={(creerNote ? "oui" : "non")}).");
+
+        // Rafraîchir les panneaux si le patient classé est celui ouvert
+        if (_selectedPatient != null
+            && string.Equals(_selectedPatient.DirectoryPath, patient.DirectoryPath, StringComparison.OrdinalIgnoreCase))
+        {
+            DocumentsControlPanel.SetCurrentPatient(_selectedPatient);
+            NoteViewModel.LoadNotes(_selectedPatient.NomComplet, _patientIndex);
+            NotesControlPanel.SetCurrentPatient(_selectedPatient);
+            (ConsultationModeContent.DataContext as ViewModels.ConsultationModeViewModel)?.LoadPatient(_selectedPatient);
+        }
+
+        StatusTextBlock.Text = $"✅ {typeDoc} classée pour {patient.Prenom} {patient.Nom} ({pdfFileName})";
+        StatusTextBlock.Foreground = new SolidColorBrush(Colors.Green);
+    }
+
+    private async void BureauCaptureOrdonnanceBtn_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            StatusTextBlock.Text = "📸 Capture et lecture Qwen 4 Vision de l'ordonnance Doctolib…";
             StatusTextBlock.Foreground = new SolidColorBrush(Colors.Blue);
 
-            // 1. Capture de la zone écran du Bureau (Doctolib)
             byte[]? captureBytes = BureauMedContent.CaptureZone();
             if (captureBytes == null || captureBytes.Length == 0)
             {
@@ -768,124 +886,24 @@ public partial class MainWindow : Window
                 return;
             }
 
-            // 2. Conversion de l'image capturée en PDF haute fidélité via PdfSharp
-            var patientName = _selectedPatient.NomComplet;
-            var documentsDir = _pathService.GetDocumentsDirectory(patientName);
-            var ordonnancesDir = Path.Combine(documentsDir, DocumentCategories.Ordonnances);
-            if (!Directory.Exists(ordonnancesDir))
+            Services.Sam.SamOrdonnanceAnalyse? analyse = null;
+            if (_samOrdonnanceWatcher != null)
+                analyse = await _samOrdonnanceWatcher.AnalyserImageAsync(captureBytes, "Capture manuelle Bureau");
+
+            analyse ??= new Services.Sam.SamOrdonnanceAnalyse
             {
-                Directory.CreateDirectory(ordonnancesDir);
-            }
+                EstOrdonnance = true,
+                EstSecurisee = true,
+                ImagePng = captureBytes,
+                ImprimanteNom = "Capture manuelle Bureau",
+                PatientPropose = _selectedPatient,
+                CorrespondanceCertaine = false,
+                RaisonCorrespondance = _selectedPatient != null
+                    ? $"Dossier ouvert ({_selectedPatient.NomComplet}) — vérifiez avant de classer"
+                    : "Sélectionnez le dossier patient cible"
+            };
 
-            var now = DateTime.Now;
-            var baseFileName = $"{now:yyyy-MM-dd_HHmm}_Ordonnance_Securisee";
-            var pdfPath = Path.Combine(ordonnancesDir, $"{baseFileName}.pdf");
-
-            int version = 2;
-            while (File.Exists(pdfPath))
-            {
-                pdfPath = Path.Combine(ordonnancesDir, $"{baseFileName}-v{version}.pdf");
-                version++;
-            }
-
-            using (var pdfDoc = new PdfSharp.Pdf.PdfDocument())
-            {
-                var page = pdfDoc.AddPage();
-                using var ms = new MemoryStream(captureBytes);
-                using var xImage = PdfSharp.Drawing.XImage.FromStream(ms);
-                page.Width = PdfSharp.Drawing.XUnit.FromPoint(xImage.PointWidth);
-                page.Height = PdfSharp.Drawing.XUnit.FromPoint(xImage.PointHeight);
-                using var xGraphics = PdfSharp.Drawing.XGraphics.FromPdfPage(page);
-                xGraphics.DrawImage(xImage, 0, 0);
-                pdfDoc.Save(pdfPath);
-            }
-
-            var pdfFileName = Path.GetFileName(pdfPath);
-
-            // 3. OCR rapide optionnel pour détecter les molécules prescrites (TDAH / psychotropes)
-            string moleculesDetectees = "";
-            try
-            {
-                var tempImgPath = Path.Combine(Path.GetTempPath(), $"ord_capture_{Guid.NewGuid():N}.png");
-                File.WriteAllBytes(tempImgPath, captureBytes);
-                try
-                {
-                    var ocrService = new TesseractOCRService();
-                    var (ocrOk, ocrText, _, _) = ocrService.ExtractTextFromImage(tempImgPath);
-                    if (ocrOk && !string.IsNullOrWhiteSpace(ocrText))
-                    {
-                        var lower = ocrText.ToLowerInvariant();
-                        var detected = new List<string>();
-                        string[] knownMeds = { "quasym", "concerta", "ritaline", "medikinet", "strattera", "atomoxetine", "methylphenidate", "terian", "abilify", "aripiprazole", "risperdal", "risperidone", "zoloft", "sertraline", "prozac", "fluoxetine" };
-                        foreach (var med in knownMeds)
-                        {
-                            if (lower.Contains(med))
-                            {
-                                detected.Add(char.ToUpper(med[0]) + med.Substring(1));
-                            }
-                        }
-                        if (detected.Count > 0)
-                        {
-                            moleculesDetectees = string.Join(", ", detected.Distinct());
-                        }
-                    }
-                }
-                finally
-                {
-                    if (File.Exists(tempImgPath)) File.Delete(tempImgPath);
-                }
-            }
-            catch
-            {
-                // OCR silencieux si tesseract absent ou indisponible
-            }
-
-            // 4. Indexer le document dans le dossier patient
-            string docSummary = string.IsNullOrEmpty(moleculesDetectees)
-                ? $"Ordonnance sécurisée émise via Doctolib le {now:dd/MM/yyyy à HH:mm}"
-                : $"Ordonnance sécurisée ({moleculesDetectees}) émise via Doctolib le {now:dd/MM/yyyy à HH:mm}";
-
-            await _documentService.RegisterOrdonnanceSecuriseeAsync(pdfPath, patientName, docSummary);
-
-            // 5. Créer une note de consultation horodatée pour traçabilité clinique complète
-            var noteContent = new StringBuilder();
-            noteContent.AppendLine("# Ordonnance sécurisée (Doctolib)");
-            noteContent.AppendLine();
-            noteContent.AppendLine($"- **Date et heure :** {now:dd/MM/yyyy à HH:mm}");
-            noteContent.AppendLine($"- **Patient :** {_selectedPatient.Prenom} {_selectedPatient.Nom}");
-            noteContent.AppendLine($"- **Type d'acte :** Prescription sécurisée émise sur Doctolib");
-            noteContent.AppendLine($"- **Document archivé :** `{pdfFileName}` (Dossier : Documents ➔ Ordonnances)");
-            if (!string.IsNullOrEmpty(moleculesDetectees))
-            {
-                noteContent.AppendLine($"- **Traitement identifié :** **{moleculesDetectees}**");
-            }
-            noteContent.AppendLine();
-            noteContent.AppendLine("> ℹ️ *Cette note et l'ordonnance PDF ont été enregistrées automatiquement au dossier via la passerelle Doctolib.*");
-
-            _storageService.SaveStructuredNote(
-                patientName,
-                noteContent.ToString(),
-                $"Ordonnance sécurisée ({now:dd/MM/yyyy})");
-
-            // 6. Rafraîchir les contrôles
-            DocumentsControlPanel.SetCurrentPatient(_selectedPatient);
-
-            StatusTextBlock.Text = $"✅ Ordonnance sécurisée archivée ({pdfFileName})";
-            StatusTextBlock.Foreground = new SolidColorBrush(Colors.Green);
-
-            // 7. Dialogue de confirmation et retour rapide au dossier
-            var message = $"L'ordonnance sécurisée a été convertie en PDF et archivée au dossier de {_selectedPatient.Prenom} {_selectedPatient.Nom} :\n\n" +
-                          $"• Fichier : {pdfFileName}\n" +
-                          $"• Emplacement : Documents ➔ Ordonnances\n" +
-                          (!string.IsNullOrEmpty(moleculesDetectees) ? $"• Traitement détecté : {moleculesDetectees}\n" : "") +
-                          $"• Traçabilité : Note horodatée ajoutée à l'historique des consultations\n\n" +
-                          $"Souhaitez-vous retourner au dossier de consultation du patient ?";
-
-            var res = MessageBox.Show(message, "Ordonnance sécurisée archivée", MessageBoxButton.YesNo, MessageBoxImage.Information);
-            if (res == MessageBoxResult.Yes)
-            {
-                SwitchMode("Consultation");
-            }
+            TraiterOrdonnanceDetecteeParSamAsync(analyse);
         }
         catch (Exception ex)
         {

@@ -166,6 +166,8 @@ public partial class MainWindow : Window
         // Placée avant l'arrêt du serveur LLM : elle est modale et peut être interrompue.
         SauvegarderAvantFermeture();
         ArreterSauvegardeAutomatique();
+        _samOrdonnanceWatcher?.Dispose();
+        _samOrdonnanceWatcher = null;
         _samEcoute?.Dispose();
         _samEcoute = null;
         _planificateurSamSoir?.Dispose();

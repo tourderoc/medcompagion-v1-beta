@@ -84,6 +84,7 @@ public partial class MainWindow : Window
     private Services.Systeme.FermetureSoirService? _fermetureSoir;
     private Services.Sam.SamEcouteService? _samEcoute;
     private Services.Sam.PlanificateurSamSoir? _planificateurSamSoir;
+    private Services.Sam.SamOrdonnanceWatcherService? _samOrdonnanceWatcher;
 
     /// <summary>
     /// Le matin d'un jour de travail : réveillé par la tâche Windows (ou signal reçu par le Med
@@ -598,6 +599,25 @@ AttestationViewModel.AttestationListRefreshRequested += (s, e) => {
             _planificateurSamSoir.Statut += msg => Dispatcher.BeginInvoke(() => StatusTextBlock.Text = msg);
             _planificateurSamSoir.Demarrer();
         }
+
+        // Veille automatique d'impression des ordonnances Doctolib (Option A : spouleur + tampon RAM 2 s + Qwen 4 Vision)
+        _samOrdonnanceWatcher = new Services.Sam.SamOrdonnanceWatcherService(
+            capturerBureauSiDoctolib: () =>
+            {
+                try
+                {
+                    return Dispatcher.Invoke(() =>
+                        BureauMedContent != null && BureauMedContent.EstDoctolibVisible
+                            ? BureauMedContent.CaptureZone()
+                            : null);
+                }
+                catch { return null; }
+            },
+            obtenirPatientOuvert: () => _selectedPatient,
+            patientIndex: _patientIndex);
+        _samOrdonnanceWatcher.Statut += msg => Dispatcher.BeginInvoke(() => StatusTextBlock.Text = msg);
+        _samOrdonnanceWatcher.OrdonnanceDetectee += analyse => Dispatcher.BeginInvoke(() => TraiterOrdonnanceDetecteeParSamAsync(analyse));
+        _samOrdonnanceWatcher.Demarrer();
 
         // Fermeture du soir (rôle d'Élise) : une fois les consultations, l'apprentissage, les brouillons
         // de Sam et le délai d'inactivité terminés, décharge proprement les GPU puis met le PC en veille S3.

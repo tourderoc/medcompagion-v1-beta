@@ -173,48 +173,20 @@ namespace MedCompanion.Views.Consultation
 
             var menu = new ContextMenu();
 
-            // Débuter consultation : 1ère consultation si aucune consult clinique, sinon consultation de suivi
+            // Menu épuré :
+            //  - Nouveau dossier (0 consultation dans Med) : 1ère consultation ET consultation de suivi
+            //    (pour les patients déjà suivis avant Med).
+            //  - Sinon : consultation de suivi uniquement.
             if (_viewModel.TotalConsultationsCount == 0)
             {
                 var premiere = new MenuItem { Header = "🩺  Débuter 1ère consultation" };
                 premiere.Click += (_, _) => _viewModel.NewConsultationCommand.Execute("premiere");
                 menu.Items.Add(premiere);
             }
-            else
-            {
-                var suivi = new MenuItem { Header = "🔄  Débuter consultation de suivi" };
-                suivi.Click += (_, _) => _viewModel.NewConsultationCommand.Execute("suivi");
-                menu.Items.Add(suivi);
-            }
 
-            menu.Items.Add(new Separator());
-
-            // Rendez-vous non honorés & Absences
-            var absent = new MenuItem { Header = "❌  Patient absent (non excusé)" };
-            absent.Click += (_, _) => _viewModel.NewConsultationCommand.Execute("absent");
-            menu.Items.Add(absent);
-
-            var absentExcuse = new MenuItem { Header = "⚠️  Patient absent excusé" };
-            absentExcuse.Click += (_, _) => _viewModel.NewConsultationCommand.Execute("absent_excuse");
-            menu.Items.Add(absentExcuse);
-
-            var deplace = new MenuItem { Header = "📅  Rendez-vous déplacé / reporté" };
-            deplace.Click += (_, _) => _viewModel.NewConsultationCommand.Execute("deplace");
-            menu.Items.Add(deplace);
-
-            menu.Items.Add(new Separator());
-
-            // Échanges & Notes sans consultation médicale
-            var liaison = new MenuItem { Header = "📞  Note de liaison / coordination (école, confrère)" };
-            liaison.Click += (_, _) => _viewModel.NewConsultationCommand.Execute("liaison");
-            menu.Items.Add(liaison);
-
-            menu.Items.Add(new Separator());
-
-            // Synthèse Globale — document de référence du patient, versionné, source de vérité
-            var synthese = new MenuItem { Header = "🧭  Synthèse Globale" };
-            synthese.Click += (_, _) => _viewModel.NewConsultationCommand.Execute("synthese_globale");
-            menu.Items.Add(synthese);
+            var suivi = new MenuItem { Header = "🔄  Débuter consultation de suivi" };
+            suivi.Click += (_, _) => _viewModel.NewConsultationCommand.Execute("suivi");
+            menu.Items.Add(suivi);
 
             menu.PlacementTarget = sender as UIElement;
             menu.Placement       = System.Windows.Controls.Primitives.PlacementMode.Bottom;
@@ -1106,6 +1078,25 @@ categorie: {document.Category ?? "Documents"}
                 {
                     EliseSansNoteText.Text = "Aucune consultation passée sans note ✅";
                 }
+
+                if (EliseAbsentsText != null)
+                {
+                    var absentsDoute = System.Linq.Enumerable.ToList(
+                        System.Linq.Enumerable.Where(fil.RendezVous,
+                            r => r.Etat == Models.Journee.EtatRendezVous.SansNouvelles
+                                 && maintenant > r.Rdv.Debut.AddMinutes(90)));
+
+                    if (absentsDoute.Count > 0)
+                    {
+                        EliseAbsentsText.Text = string.Join(Environment.NewLine,
+                            System.Linq.Enumerable.Select(absentsDoute,
+                                r => $"• {r.Rdv.Debut:HH'h'mm} — {r.Rdv.Prenom} {r.Rdv.Nom} (à confirmer)".Trim()));
+                    }
+                    else
+                    {
+                        EliseAbsentsText.Text = "Aucun RDV en doute (marge retard 90 min).";
+                    }
+                }
             }
             catch
             {
@@ -1181,15 +1172,26 @@ categorie: {document.Category ?? "Documents"}
 
             var (dotHex, libelle, btnTexte) = snap.Etat switch
             {
-                Services.Sam.SamEtat.Ecoute       => ("#16A34A", "🩺 Sam écoute", "🚫 Couper"),
-                Services.Sam.SamEtat.PauseDictee  => ("#DC2626", "🩺 Pause (dictée)", "🚫 Couper"),
-                Services.Sam.SamEtat.PauseSilence => ("#F59E0B", "🩺 Pause (silence)", "▶ Reprendre"),
-                Services.Sam.SamEtat.FinSeance    => ("#2563EB", "✅ Fin de séance", "▶ Reprendre"),
-                Services.Sam.SamEtat.CoupeSeance  => ("#9CA3AF", "🩺 Sam coupé", "▶ Reprendre"),
-                Services.Sam.SamEtat.CoupePatient => ("#9CA3AF", "🩺 Exclu (patient)", "▶ Activer"),
-                Services.Sam.SamEtat.Analyse      => ("#7C3AED", "🩺 Sam note…", "🚫 Couper"),
-                _                                 => ("#9CA3AF", "🩺 Sam — en veille", "▶ Activer")
+                Services.Sam.SamEtat.Ecoute              => ("#16A34A", "🩺 Sam écoute", "🚫 Couper"),
+                Services.Sam.SamEtat.AttenteConfirmation => ("#F59E0B", "🩺 Sam en attente", "🎙️ Écouter"),
+                Services.Sam.SamEtat.PauseDictee         => ("#DC2626", "🩺 Pause (dictée)", "🚫 Couper"),
+                Services.Sam.SamEtat.PauseSilence        => ("#F59E0B", "🩺 Pause (silence)", "▶ Reprendre"),
+                Services.Sam.SamEtat.FinSeance           => ("#2563EB", "✅ Fin de séance", "▶ Reprendre"),
+                Services.Sam.SamEtat.CoupeSeance         => ("#9CA3AF", "🩺 Sam coupé", "▶ Reprendre"),
+                Services.Sam.SamEtat.CoupePatient        => ("#9CA3AF", "🩺 Exclu (patient)", "▶ Activer"),
+                Services.Sam.SamEtat.Analyse             => ("#7C3AED", "🩺 Sam note…", "🚫 Couper"),
+                _                                        => ("#9CA3AF", "🩺 Sam — en veille", "▶ Activer")
             };
+
+            if (SamConfirmationPill != null && SamConfirmationText != null)
+            {
+                bool afficherPill = snap.Etat == Services.Sam.SamEtat.AttenteConfirmation;
+                SamConfirmationPill.Visibility = afficherPill ? Visibility.Visible : Visibility.Collapsed;
+                if (afficherPill)
+                    SamConfirmationText.Text = string.IsNullOrWhiteSpace(snap.AttenteConfirmationMessage)
+                        ? "Hors agenda — consultation qui débute ?"
+                        : snap.AttenteConfirmationMessage;
+            }
 
             var brush = (System.Windows.Media.Brush)new System.Windows.Media.BrushConverter().ConvertFromString(dotHex)!;
             SamStatusDot.Fill = brush;
@@ -1224,6 +1226,20 @@ categorie: {document.Category ?? "Documents"}
                 else
                 {
                     SamHoraireRdvText.Visibility = Visibility.Collapsed;
+                }
+            }
+
+            if (SamContexteRow != null && SamContexteText != null && SamCompleterCarteBtn != null)
+            {
+                if (!string.IsNullOrWhiteSpace(snap.ContexteResume))
+                {
+                    SamContexteText.Text = $"🧠 Contexte : {snap.ContexteResume}";
+                    SamContexteRow.Visibility = Visibility.Visible;
+                    SamCompleterCarteBtn.Visibility = snap.CarteIncomplete ? Visibility.Visible : Visibility.Collapsed;
+                }
+                else
+                {
+                    SamContexteRow.Visibility = Visibility.Collapsed;
                 }
             }
 
@@ -1681,6 +1697,20 @@ categorie: {document.Category ?? "Documents"}
             CourrierOverlay.Visibility = Visibility.Visible;
             CourrierOverlay.Focus();
         }
+
+        private void SamCompleterCarteBtn_Click(object sender, RoutedEventArgs e)
+        {
+            _viewModel ??= DataContext as ConsultationModeViewModel;
+            if (_viewModel?.CompleterCarteCommand is { } cmd && cmd.CanExecute(null))
+                cmd.Execute(null);
+            _samEcoute?.RafraichirContextePatient();
+        }
+
+        private void SamConfirmerEcouteBtn_Click(object sender, RoutedEventArgs e)
+            => _samEcoute?.ConfirmerDemarrageEcoute();
+
+        private void SamIgnorerEcouteBtn_Click(object sender, RoutedEventArgs e)
+            => _samEcoute?.IgnorerEcouteSeance();
 
         private void SamToggleBtn_Click(object sender, RoutedEventArgs e)
             => _samEcoute?.BasculerCoupeSeance();

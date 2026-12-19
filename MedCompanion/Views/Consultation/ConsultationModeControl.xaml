@@ -904,7 +904,7 @@
                                             Click="NewConsultationBtn_Click"
                                             Background="#3498DB" Foreground="White"
                                             BorderThickness="0" Cursor="Hand"
-                                            ToolTip="Nouvelle consultation / évaluation / synthèse globale">
+                                            ToolTip="Débuter la 1ère consultation ou une note de suivi">
                                         <Button.Template>
                                             <ControlTemplate TargetType="Button">
                                                 <Border x:Name="Bd" Background="{TemplateBinding Background}"
@@ -6950,6 +6950,32 @@
                                           VerticalScrollBarVisibility="Auto"
                                           Margin="10,0,10,10">
                                 <StackPanel>
+                                    <!-- Pastille discrète : dossier hors agenda ou autre créneau (visible quel que soit l'onglet) -->
+                                    <Border x:Name="SamConfirmationPill"
+                                            Background="#FFFBEB" BorderBrush="#F59E0B" BorderThickness="1"
+                                            CornerRadius="6" Padding="8,6" Margin="0,6,0,6"
+                                            Visibility="Collapsed">
+                                        <StackPanel>
+                                            <TextBlock x:Name="SamConfirmationText"
+                                                       Text="Hors agenda — consultation qui débute ?"
+                                                       FontSize="10.5" FontWeight="SemiBold" Foreground="#92400E"
+                                                       TextWrapping="Wrap" Margin="0,0,0,5"/>
+                                            <StackPanel Orientation="Horizontal">
+                                                <Button x:Name="SamConfirmerEcouteBtn" Content="🎙️ Écouter"
+                                                        Click="SamConfirmerEcouteBtn_Click" Cursor="Hand"
+                                                        Padding="8,3" FontSize="10" Margin="0,0,6,0"
+                                                        Background="#16A34A" Foreground="White" BorderThickness="0"
+                                                        ToolTip="Démarrer l'écoute de Sam pour ce dossier"/>
+                                                <Button x:Name="SamIgnorerEcouteBtn" Content="Juste relire"
+                                                        Click="SamIgnorerEcouteBtn_Click" Cursor="Hand"
+                                                        Padding="8,3" FontSize="10"
+                                                        Background="White" Foreground="#78350F"
+                                                        BorderBrush="#FCD34D" BorderThickness="1"
+                                                        ToolTip="Laisser Sam silencieux pendant la consultation de ce dossier"/>
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </Border>
+
                                     <!-- ═══ ONGLET SAM (3 zones : Whisper direct · Prises de notes · Anticipations) ═══ -->
                                     <StackPanel x:Name="SamTabPanel" Visibility="Collapsed" Margin="0,8,0,0">
                                         <!-- Bandeau état & contrôles -->
@@ -6985,6 +7011,21 @@
 
                                                 <TextBlock x:Name="SamHoraireRdvText" Text="" FontSize="10" Foreground="#4338CA"
                                                            Margin="0,0,0,2" Visibility="Collapsed"/>
+                                                <Grid x:Name="SamContexteRow" Margin="0,0,0,3" Visibility="Collapsed">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock x:Name="SamContexteText" Grid.Column="0" Text="" FontSize="9.5"
+                                                               Foreground="#0F766E" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                                                    <Button x:Name="SamCompleterCarteBtn" Grid.Column="1" Content="🗺️ Compléter"
+                                                            Click="SamCompleterCarteBtn_Click" Cursor="Hand"
+                                                            Padding="5,1" Margin="4,0,0,0" FontSize="9.5"
+                                                            Background="#F0FDFA" Foreground="#0F766E"
+                                                            BorderBrush="#5EEAD4" BorderThickness="1"
+                                                            Visibility="Collapsed"
+                                                            ToolTip="La carte du patient est incomplète — demander à Med de la compléter depuis les notes"/>
+                                                </Grid>
                                                 <TextBlock x:Name="SamStatsText" Text="" FontSize="9.5" Foreground="#7E22CE"
                                                            TextWrapping="Wrap" Margin="0,0,0,4" Visibility="Collapsed"/>
                                                 <CheckBox x:Name="SamExcluPatientCheckBox"
@@ -7086,6 +7127,17 @@
                                                            Margin="0,0,0,4"/>
                                                 <TextBlock x:Name="EliseSansNoteText" Text="—"
                                                            FontSize="10.5" Foreground="#7C2D12" TextWrapping="Wrap"/>
+                                            </StackPanel>
+                                        </Border>
+
+                                        <Border Background="#FEF2F2" BorderBrush="#FCA5A5" BorderThickness="1"
+                                                CornerRadius="6" Padding="10" Margin="0,0,0,8">
+                                            <StackPanel>
+                                                <TextBlock Text="❓ RDV sans trace (absent ? à confirmer)"
+                                                           FontSize="11" FontWeight="SemiBold" Foreground="#991B1B"
+                                                           Margin="0,0,0,4"/>
+                                                <TextBlock x:Name="EliseAbsentsText" Text="Aucun RDV en doute."
+                                                           FontSize="10.5" Foreground="#7F1D1D" TextWrapping="Wrap"/>
                                             </StackPanel>
                                         </Border>
 

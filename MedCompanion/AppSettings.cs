@@ -271,6 +271,9 @@ namespace MedCompanion
         /// <summary>Minutes de silence continu avant que Sam ne se mette en pause automatiquement (dossier laissé ouvert).</summary>
         public int SamPauseSilenceMinutes { get; set; } = 15;
 
+        /// <summary>Active la détection automatique par Sam des ordonnances imprimées depuis Doctolib (spouleur Windows + vision Qwen 4).</summary>
+        public bool SamCaptureOrdonnanceAuto { get; set; } = true;
+
         private static readonly string SettingsFilePath = System.IO.Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
             "MedCompanion",

@@ -47,8 +47,10 @@ namespace MedCompanion.Services.Sam
 
         // État de la séance active (strictement liée au dossier ouvert)
         private string _patientDossier = "";
+        private string _patientDirectoryPath = "";
         private string _patientNom = "";
         private string _patientAge = "";
+        private SamContexteDossier _contexteDossier = new();
         private DateTime _debutSeance;
         private DateTime? _rdvDebut;
         private DateTime? _rdvFin;
@@ -57,6 +59,9 @@ namespace MedCompanion.Services.Sam
         private bool _modeConsultationVisible;
         private bool _coupeSeance;
         private bool _estExcluPatient;
+        private bool _enAttenteConfirmation;
+        private string _attenteMessage = "";
+        private int _retardCabinetMinutes;
         private SamEtat _etat = SamEtat.Inactif;
 
         // Deux tampons distincts :
@@ -129,7 +134,10 @@ namespace MedCompanion.Services.Sam
                     Anticipations = _anticipations.Where(a => !a.Ecartee).Take(3).ToList(),
                     EstExcluPatient = _estExcluPatient,
                     GenerationSuiviEnCours = _generationSuiviEnCours,
-                    PropositionSuivi = _propositionSuivi
+                    PropositionSuivi = _propositionSuivi,
+                    ContexteResume = _contexteDossier.ResumeSources,
+                    CarteIncomplete = _contexteDossier.CarteIncomplete,
+                    AttenteConfirmationMessage = _attenteMessage
                 };
             }
         }
@@ -167,39 +175,92 @@ namespace MedCompanion.Services.Sam
 
             CloreSeanceCourante();
 
-            // Chercher l'éventuel créneau du jour dans l'agenda (indice de début/fin de séance)
+            // Chercher l'éventuel créneau du jour dans l'agenda (pilotage intelligent + gestion des retards)
             DateTime? rdvDebut = null, rdvFin = null;
             string horaireRdv = "";
+            bool enAttenteConfirmation = false;
+            string attenteMessage = "";
+            int retardActuel;
+            lock (_verrouSession) { retardActuel = _retardCabinetMinutes; }
+
             if (!string.IsNullOrWhiteSpace(nouveauDossier))
             {
                 try
                 {
                     var fil = JourneeService.Instance.Calculer(DateTime.Today, avecHorsAgenda: false);
-                    var rdv = fil.RendezVous
-                        .Where(r => string.Equals(r.Dossier, nouveauDossier, StringComparison.OrdinalIgnoreCase))
-                        .OrderBy(r => Math.Abs((r.Rdv.Debut - DateTime.Now).TotalMinutes))
-                        .FirstOrDefault();
-                    if (rdv != null)
+                    if (fil.RendezVous.Count > 0)
                     {
-                        rdvDebut = rdv.Rdv.Debut;
-                        rdvFin = rdv.Rdv.Fin;
-                        horaireRdv = $"RDV {rdv.Rdv.Debut:HH'h'mm}–{rdv.Rdv.Fin:HH'h'mm}";
+                        var maintenant = DateTime.Now;
+                        var rdvsPatient = fil.RendezVous
+                            .Where(r => string.Equals(r.Dossier, nouveauDossier, StringComparison.OrdinalIgnoreCase)
+                                        && r.Etat != Models.Journee.EtatRendezVous.Annule)
+                            .OrderBy(r => Math.Abs((r.Rdv.Debut - maintenant).TotalMinutes))
+                            .ToList();
+
+                        if (rdvsPatient.Count > 0)
+                        {
+                            var rdv = rdvsPatient[0];
+                            rdvDebut = rdv.Rdv.Debut;
+                            rdvFin = rdv.Rdv.Fin;
+                            horaireRdv = $"RDV {rdv.Rdv.Debut:HH'h'mm}–{rdv.Rdv.Fin:HH'h'mm}";
+
+                            // Fenêtre large tolérante au retard : -15 min avant jusqu'à +90 min après le début
+                            // (ou +30 min après la fin si créneau long), prolongée du retard cumulé du cabinet.
+                            var debutFenetre = rdv.Rdv.Debut.AddMinutes(-15);
+                            var finBase = rdv.Rdv.Debut.AddMinutes(90);
+                            var finLongue = rdv.Rdv.Fin.AddMinutes(30);
+                            if (finLongue > finBase) finBase = finLongue;
+                            var finFenetre = finBase.AddMinutes(Math.Clamp(retardActuel, 0, 90));
+
+                            bool dejaClos = rdv.Etat is Models.Journee.EtatRendezVous.Termine
+                                or Models.Journee.EtatRendezVous.Absent
+                                or Models.Journee.EtatRendezVous.Excuse;
+
+                            if (dejaClos)
+                            {
+                                enAttenteConfirmation = true;
+                                attenteMessage = $"RDV de {rdv.Rdv.Debut:HH'h'mm} déjà clôturé — écouter quand même ?";
+                            }
+                            else if (maintenant < debutFenetre)
+                            {
+                                enAttenteConfirmation = true;
+                                attenteMessage = $"RDV prévu à {rdv.Rdv.Debut:HH'h'mm} — consultation qui débute ?";
+                            }
+                            else if (maintenant > finFenetre)
+                            {
+                                enAttenteConfirmation = true;
+                                attenteMessage = $"RDV de {rdv.Rdv.Debut:HH'h'mm} dépassé — consultation en retard ?";
+                            }
+                        }
+                        else
+                        {
+                            // Agenda du jour bien importé, mais ce patient n'a pas de RDV aujourd'hui → simple relecture probable
+                            enAttenteConfirmation = true;
+                            attenteMessage = "Hors agenda du jour — consultation qui débute ?";
+                        }
                     }
                 }
                 catch { }
             }
 
+            // Briefing clinique instantané (Carte du patient en priorité, repli Synthèse / note / bilan si incomplète)
+            var contexte = SamContexteDossierService.Construire(patient?.DirectoryPath);
+
             lock (_verrouSession)
             {
                 _patientDossier = nouveauDossier;
+                _patientDirectoryPath = patient?.DirectoryPath ?? "";
                 _patientNom = patient?.NomComplet ?? "";
                 _patientAge = patient?.Age.HasValue == true ? $"{patient.Age} ans" : "";
+                _contexteDossier = contexte;
                 _debutSeance = DateTime.Now;
                 _rdvDebut = rdvDebut;
                 _rdvFin = rdvFin;
                 _horaireRdvTexte = horaireRdv;
                 _noteEnregistreePourSeance = false;
                 _coupeSeance = false;
+                _enAttenteConfirmation = enAttenteConfirmation;
+                _attenteMessage = attenteMessage;
                 _estExcluPatient = !string.IsNullOrWhiteSpace(nouveauDossier) && _stockage.EstExclu(nouveauDossier);
 
                 _transcriptionAffichage.Clear();
@@ -228,6 +289,22 @@ namespace MedCompanion.Services.Sam
             DemarrerSiAutorise();
         }
 
+        /// <summary>Recharge la Carte du patient et le briefing clinique (ex. après complétion de la Carte).</summary>
+        public void RafraichirContextePatient()
+        {
+            string dir;
+            lock (_verrouSession) { dir = _patientDirectoryPath; }
+            if (string.IsNullOrWhiteSpace(dir)) return;
+
+            var ctx = SamContexteDossierService.Construire(dir);
+            lock (_verrouSession)
+            {
+                if (string.Equals(_patientDirectoryPath, dir, StringComparison.OrdinalIgnoreCase))
+                    _contexteDossier = ctx;
+            }
+            NotifierUI();
+        }
+
         public void SignalerNoteEnregistree()
         {
             lock (_verrouSession)
@@ -236,14 +313,50 @@ namespace MedCompanion.Services.Sam
             }
         }
 
+        /// <summary>Le médecin confirme qu'une consultation débute sur ce dossier (hors agenda ou autre créneau).</summary>
+        public void ConfirmerDemarrageEcoute()
+        {
+            string dossier;
+            lock (_verrouSession)
+            {
+                _enAttenteConfirmation = false;
+                _attenteMessage = "";
+                _coupeSeance = false;
+                _clotureDetectee = false;
+                _detailCloture = "";
+                _derniereParole = DateTime.Now;
+                dossier = _patientDossier;
+            }
+            if (!string.IsNullOrWhiteSpace(dossier))
+            {
+                try { JourneeService.Instance.SignalerActivite(dossier); } catch { }
+            }
+            DemarrerSiAutorise();
+        }
+
+        /// <summary>Le médecin confirme qu'il s'agit d'une simple relecture : Sam reste silencieux sur ce dossier.</summary>
+        public void IgnorerEcouteSeance()
+        {
+            lock (_verrouSession)
+            {
+                _enAttenteConfirmation = false;
+                _attenteMessage = "";
+                _coupeSeance = true;
+            }
+            ArreterMicro();
+            MettreAJourEtat(SamEtat.CoupeSeance);
+        }
+
         public void BasculerCoupeSeance()
         {
             bool coupe;
             lock (_verrouSession)
             {
-                if (_etat is SamEtat.FinSeance or SamEtat.PauseSilence)
+                if (_etat is SamEtat.FinSeance or SamEtat.PauseSilence or SamEtat.AttenteConfirmation)
                 {
                     _coupeSeance = false;
+                    _enAttenteConfirmation = false;
+                    _attenteMessage = "";
                     _clotureDetectee = false;
                     _detailCloture = "";
                     _derniereParole = DateTime.Now;
@@ -307,7 +420,7 @@ namespace MedCompanion.Services.Sam
         {
             if (_dispose) return;
 
-            string dossier, nom, age, micro, transcription;
+            string dossier, nom, age, micro, transcription, contexteComplet;
             DateTime debut;
             List<string> points, anticipations;
             int secParole, nbMots;
@@ -337,6 +450,7 @@ namespace MedCompanion.Services.Sam
                 debut = _debutSeance;
                 micro = _microNom;
                 transcription = _transcriptionAffichage.ToString().Trim();
+                contexteComplet = _contexteDossier.BriefingComplet;
                 points = _pointsCles.ToList();
                 anticipations = _anticipations.Where(a => !a.Ecartee).Select(a => $"{a.Titre} : {a.Detail}").ToList();
                 dbMoy = _nbSegmentsDb > 0 ? Math.Round(_sommeDbSegments / _nbSegmentsDb, 1) : 0;
@@ -347,7 +461,7 @@ namespace MedCompanion.Services.Sam
             try
             {
                 var (ok, res, err) = await _analyse.GenererNoteSuiviFinSeanceAsync(
-                    nom, age, debut, points, transcription);
+                    nom, age, debut, points, transcription, contexteComplet);
 
                 if (!ok || res == null)
                 {
@@ -412,9 +526,17 @@ namespace MedCompanion.Services.Sam
         {
             try
             {
+                string? contexteComplet = null;
+                try
+                {
+                    var dir = Path.Combine(new PathService().GetBasePatientsDirectory(), seance.PatientDossier);
+                    contexteComplet = SamContexteDossierService.Construire(dir).BriefingComplet;
+                }
+                catch { }
+
                 var (ok, res, err) = await _analyse.GenererNoteSuiviFinSeanceAsync(
                     seance.PatientNom, seance.AgeTexte, seance.DateSeance,
-                    seance.PointsTempsReel, seance.TranscriptionBrute);
+                    seance.PointsTempsReel, seance.TranscriptionBrute, contexteComplet);
 
                 if (!ok || res == null)
                 {
@@ -509,6 +631,17 @@ namespace MedCompanion.Services.Sam
             {
                 if (!string.IsNullOrWhiteSpace(_patientDossier) && _nbSegmentsTranscrits > 0)
                 {
+                    // Met à jour l'estimation du retard du cabinet pour élargir la fenêtre du RDV suivant
+                    if (_rdvFin.HasValue && DateTime.Now > _rdvFin.Value)
+                    {
+                        var depassement = (int)Math.Round((DateTime.Now - _rdvFin.Value).TotalMinutes);
+                        _retardCabinetMinutes = Math.Clamp(depassement, 0, 90);
+                    }
+                    else if (_rdvFin.HasValue)
+                    {
+                        _retardCabinetMinutes = 0;
+                    }
+
                     var dbMoy = _nbSegmentsDb > 0 ? Math.Round(_sommeDbSegments / _nbSegmentsDb, 1) : 0;
                     var secParole = _dureeParoleMs / 1000;
                     logResume = $"🎙️ Fin séance · micro=\"{_microNom}\" · niveau={dbMoy:0.0} dBFS · " +
@@ -561,13 +694,14 @@ namespace MedCompanion.Services.Sam
                 return;
             }
 
-            bool visible, coupe, exclu;
+            bool visible, coupe, exclu, attente;
             string dossier;
             lock (_verrouSession)
             {
                 visible = _modeConsultationVisible;
                 coupe = _coupeSeance;
                 exclu = _estExcluPatient;
+                attente = _enAttenteConfirmation;
                 dossier = _patientDossier;
             }
 
@@ -579,6 +713,7 @@ namespace MedCompanion.Services.Sam
             }
             if (exclu) { ArreterMicro(); MettreAJourEtat(SamEtat.CoupePatient); return; }
             if (coupe) { ArreterMicro(); MettreAJourEtat(SamEtat.CoupeSeance); return; }
+            if (attente) { ArreterMicro(); MettreAJourEtat(SamEtat.AttenteConfirmation); return; }
 
             _ = DetecteurTour.Disponible;
 
@@ -762,7 +897,7 @@ namespace MedCompanion.Services.Sam
 
             try
             {
-                string troncon, prenom, ageTexte, dossierCapture, horaireRdv;
+                string troncon, prenom, ageTexte, dossierCapture, horaireRdv, contexteCourt;
                 List<string> notesExistantes;
 
                 lock (_verrouSession)
@@ -776,6 +911,7 @@ namespace MedCompanion.Services.Sam
                     ageTexte = _patientAge;
                     dossierCapture = _patientDossier;
                     horaireRdv = _horaireRdvTexte;
+                    contexteCourt = _contexteDossier.BriefingTempsReel;
                     _derniereAnalyse = DateTime.Now;
                     _dernierStatutAnalyse = "Analyse du tronçon en cours (V100)…";
                 }
@@ -783,7 +919,7 @@ namespace MedCompanion.Services.Sam
                 NotifierUI();
 
                 var (resultat, diagnostic) = await _analyse.AnalyserTronconAsync(
-                    notesExistantes, troncon, prenom, ageTexte, horaireRdv);
+                    notesExistantes, troncon, prenom, ageTexte, horaireRdv, contexteCourt);
 
                 lock (_verrouSession)
                 {
