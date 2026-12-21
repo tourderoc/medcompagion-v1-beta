@@ -537,7 +537,8 @@ Retourne la synthèse COMPLÈTE mise à jour, directement en Markdown.";
             };
 
             // PROMPT FORMULAIRE MDPH COMPLET
-            var mdphCompleteFormPrompt = @"Génère un dossier MDPH complet au format JSON pour le CERFA 15695*01.
+            var mdphCompleteFormPrompt = @"Tu es pédopsychiatre. Remplis un certificat médical MDPH (CERFA 15695*01) au format JSON strict.
+Ton style est ULTRA-CONCIS, télégraphique et clinique (AUCUNE phrase de remplissage, AUCUN commentaire de prudence inutile).
 
 CONTEXTE PATIENT :
 {{CONTEXTE}}
@@ -545,68 +546,78 @@ CONTEXTE PATIENT :
 DEMANDES FORMULÉES PAR LE MÉDECIN :
 {{DEMANDES}}
 
-INSTRUCTIONS STRICTES :
-1. Retourne un objet JSON valide avec TOUTES les sections ci-dessous
-2. Style : télégraphique, factuel, professionnel
-3. UNIQUEMENT basé sur le contexte patient fourni - NE RIEN INVENTER
-4. Si information manquante : ""Non renseigné"" ou tableau vide []
-5. Les remarques complémentaires doivent JUSTIFIER les demandes formulées
+RÈGLES ABSOLUES POUR LE DIAGNOSTIC ET LES CODES CIM-10 :
+1. ""pathologie_principale"" : 1 SEULE ligne courte (MAX 12 mots) au format : « Intitulé diagnostique — Code CIM-10 ».
+   - Déduis et PROPOSE le diagnostic pédopsychiatrique principal ET son code CIM-10 correspondant au tableau clinique (même si le code n'est pas écrit mot pour mot dans les notes).
+   - N'écris JAMAIS « code CIM-10 à confirmer », « non renseigné », ni de récit/posologie dans ce champ !
+   - Repères CIM-10 pédopsychiatrie :
+     • TDAH / trouble hyperkinétique : F90.0
+     • Trouble du spectre de l'autisme (TSA) : F84.0 (ou F84.5 Asperger, F84.9 TED NS)
+     • Trouble des apprentissages / dyslexie / dyscalculie : F81.0 / F81.2 / F81.9
+     • Retard / trouble du langage oral : F80.1 / F80.2 / F80.9
+     • Trouble de la coordination motrice (dyspraxie/TDC) : F82
+     • Troubles du comportement / oppositionnel : F91.3 (TOP) / F91.9
+     • Troubles anxieux / phobie scolaire / séparation : F93.0 / F41.1 / F41.9
+     • Épisode dépressif / trouble de l'humeur : F32.9 / F34.8
+     • Déficience intellectuelle : F70 (légère), F71 (moyenne), F79 (non précisée)
+     • Trouble des conduites et des émotions mixte : F92.9
+2. ""autres_pathologies"" : uniquement les autres diagnostics/comorbidités en 1 ligne courte avec leur code CIM-10 (séparés par virgule), ou ""Aucune"". Pas de longues parenthèses explicatives, jamais ""code CIM-10 non renseigné"".
+3. Pour les faits (antécédents, traitements, dates, scores, retentissements), NE RIEN INVENTER : s'appuyer uniquement sur le contexte fourni. Si manquant : ""Non renseigné"" ou [].
+4. Concision stricte : va droit à l'essentiel, style télégraphique adapté aux cases étroites du CERFA (pas de longs paragraphes).
 
 FORMAT JSON OBLIGATOIRE :
 {
-  ""pathologie_principale"": ""Diagnostic principal + code CIM-10 (ex: Trouble du spectre autistique F84.0)"",
-  ""autres_pathologies"": ""Liste séparée par virgules avec codes CIM-10, ou 'Aucune'"",
+  ""pathologie_principale"": ""Intitulé diagnostique — Code CIM-10 (ex: Trouble du déficit de l'attention avec hyperactivité (TDAH) — F90.0)"",
+  ""autres_pathologies"": ""Comorbidité — Code CIM-10, ou 'Aucune'"",
   ""elements_essentiels"": [
-    ""Ligne 1: retentissement principal"",
-    ""Ligne 2: gravité et facteurs"",
-    ""Ligne 3: besoins urgents""
+    ""1 ligne courte: retentissement principal"",
+    ""1 ligne courte: gravité et facteurs"",
+    ""1 ligne courte: besoins urgents""
   ],
   ""antecedents_medicaux"": [
-    ""Antécédent 1 (ex: Prématurité 32 SA)"",
-    ""Antécédent 2""
+    ""Antécédent bref 1 (ex: Prématurité 32 SA)"",
+    ""Antécédent bref 2""
   ],
   ""retards_developpementaux"": [
-    ""Retard 1 (ex: Retard langage oral: premiers mots 24 mois)"",
-    ""Retard 2"",
-    ""Retard 3""
+    ""Retard bref 1 (ex: Langage oral : premiers mots 24 mois)"",
+    ""Retard bref 2""
   ],
   ""description_clinique"": [
-    ""Signes groupe 1 (max 20 mots)"",
-    ""Signes groupe 2 (max 20 mots)"",
-    ""Signes groupe 3 (max 20 mots)""
+    ""Signes groupe 1 (max 15 mots)"",
+    ""Signes groupe 2 (max 15 mots)"",
+    ""Signes groupe 3 (max 15 mots)""
   ],
   ""traitements"": {
-    ""medicaments"": ""Liste avec posologie (ex: Méthylphénidate 18mg/jour, Sertraline 50mg/jour) ou 'Aucun traitement médicamenteux'"",
-    ""effets_indesirables"": ""Liste effets avec intensité ou 'Aucun effet indésirable signalé'"",
-    ""autres_prises_en_charge"": ""Psychologue, orthophoniste, etc. avec fréquence ou 'Aucune autre prise en charge'""
+    ""medicaments"": ""Molécule + posologie (ex: Méthylphénidate LP 20 mg/j) ou 'Aucun traitement médicamenteux'"",
+    ""effets_indesirables"": ""Liste brève ou 'Aucun effet indésirable signalé'"",
+    ""autres_prises_en_charge"": ""Rééducations + fréquence (ex: Orthophonie 1x/sem) ou 'Aucune autre prise en charge'""
   },
   ""retentissements"": {
-    ""mobilite"": ""1 ligne max 25 mots: marche, déplacement, motricité"",
-    ""communication"": ""1 ligne max 25 mots: expression, compréhension, téléphone"",
+    ""mobilite"": ""1 ligne max 20 mots: marche, déplacement, motricité"",
+    ""communication"": ""1 ligne max 20 mots: expression, compréhension"",
     ""cognition"": [
-      ""Ligne 1: attention, concentration, mémoire"",
-      ""Ligne 2: raisonnement, orientation, sécurité"",
-      ""Ligne 3: capacités scolaires comparé âge""
+      ""Max 15 mots: attention, concentration, mémoire"",
+      ""Max 15 mots: raisonnement, sécurité"",
+      ""Max 15 mots: capacités scolaires / âge""
     ],
     ""conduite_emotionnelle"": [
-      ""Ligne 1: relation autrui, empathie"",
-      ""Ligne 2: gestion émotions, colères, anxiété"",
-      ""Ligne 3: troubles comportement spécifiques""
+      ""Max 15 mots: relation autrui"",
+      ""Max 15 mots: gestion émotions, colères, anxiété"",
+      ""Max 15 mots: respect des règles / comportement""
     ],
-    ""autonomie"": ""1 ligne max 25 mots: toilette, habillage, alimentation, continence"",
-    ""vie_quotidienne"": ""1 ligne max 25 mots: repas, courses, budget, démarches"",
-    ""social_scolaire"": ""1 ligne max 25 mots: scolarité, aménagements, vie sociale, relations""
+    ""autonomie"": ""1 ligne max 20 mots: toilette, habillage, alimentation, continence"",
+    ""vie_quotidienne"": ""1 ligne max 20 mots: repas, tâches, sécurité"",
+    ""social_scolaire"": ""1 ligne max 20 mots: scolarité, aménagements, relations""
   },
-  ""remarques_complementaires"": ""Courrier de justification (max 15 lignes) expliquant pourquoi les demandes formulées (AESH, AEEH, etc.) sont nécessaires. Justifier CHAQUE demande avec arguments du contexte. Ton professionnel mais humain.""
+  ""remarques_complementaires"": ""Texte bref et percutant (6 à 10 lignes max, pas de tirets) justifiant chaque demande formulée (AESH, AEEH, aménagements) à partir du retentissement concret.""
 }
 
 RÈGLES CRITIQUES :
 - Format JSON strict et valide
 - Respecter EXACTEMENT les noms de propriétés ci-dessus au pluriel (""retentissements"", ""traitements"", etc.)
-- ATTENTION AUX ACCOLADES : ""retentissements"" et ""traitements"" sont des OBJETS fermés par une accolade '}', JAMAIS par un crochet ']' !
+- ATTENTION AUX ACCOLADES : ""retentissements"" et ""traitements"" sont des OBJETS fermés par '}', JAMAIS par ']' !
 - Tableaux vides [] si pas d'information
-- Pas de texte avant ou après le JSON
-- Les remarques doivent être un texte fluide (pas de tirets), justifiant les demandes";
+- Pas de texte avant ou après le JSON";
 
             config.Prompts["mdph_complete_form"] = new PromptConfig
             {

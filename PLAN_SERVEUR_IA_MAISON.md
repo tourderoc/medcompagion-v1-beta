@@ -1,8 +1,50 @@
 # Plan — Serveur IA à la maison
 
-Ouvert le 11/12/2026. Rien n'est acheté en dehors du processeur et de la carte mère, rien n'est codé.
+Ouvert le 11/12/2026. **Mis à jour le 21/12/2026 — Pivot « Station IA sur le poste du cabinet hors horaires » (0 € d'achat).**
 
-## 1. L'idée en une phrase
+## 0. Décision du 21/12/2026 : pause sur la DDR5 & mode « Jour = Cabinet / Soir = Station IA »
+
+Les prix de la DDR5 (**2 × 32 Go ≈ 1 500 € minimum**) rendent l'achat de la RAM AM5 déraisonnable aujourd'hui. En parallèle, le poste du cabinet (passé à **64 Go DDR4**) fait déjà tourner **Qwen4-35B-A3B (Basalt)** à **~190–200 t/s** sur la RTX 5060 Ti — soit **deux fois plus vite** qu'une future V100 32 Go (~100 t/s).
+
+**Stratégie retenue (en attendant la baisse de la DDR5) :**
+Transformer ce même poste du cabinet en **Station IA autonome hors horaires de travail**, sans toucher à son fonctionnement la journée.
+
+### Cycle quotidien automatique
+| Plage | Mode | État de la machine |
+|---|---|---|
+| **8h20 → fin de journée** | **Cabinet** | MedCompanion, Élise, Sam, Doctolib (comme aujourd'hui). |
+| **Fermeture du soir (Élise)** | **Transition** | Sauvegarde, arrêt de MedCompanion + Doctolib + Chrome + Firefox (libère ~6–10 Go de RAM et ferme tout accès dossier patient), **verrouillage de session et écran éteint**. |
+| **Soir / week-end** | **Station IA** | Windows minimal + **Tailscale** + les 3 GPU exploités à pleine puissance (~55 Go de RAM libres, plus d'alerte `RAM low`). |
+| **Fin de soirée (heure fixe ou inactivité)** | **Repos** | Arrêt propre des serveurs GPU (veille/extinction optionnelle, sans risque S3 si extinction propre ou veille désactivée). |
+| **8h20 le lendemain** | **Cabinet** | Arrêt de la Station IA et retour automatique en mode Cabinet. |
+
+### Architecture multi-GPU + Agent (`DeepSeek Harness`)
+Plutôt qu'un simple chat LLM, la Station IA héberge un **agent local** capable de lire des fichiers, exécuter du code, tester et corriger : **`DeepSeek Harness` (`dsh web`)**, avec un rôle fixe par carte graphique :
+
+| Carte GPU | Rôle dans la Station IA | Usage concret |
+|---|---|---|
+| **RTX 5060 Ti (16 Go)**<br>*Qwen4-35B-A3B (Basalt, ~190–200 t/s)* | **Cerveau principal + Vision** (`:8899/v1`) | Planification, code, raisonnement complexe, lecture d'images/PDF/schémas. |
+| **Tesla V100 (16 Go)**<br>*Gemma 4 (llama-server)* | **Sous-agent parallèle / Relecteur** | Résumés de longs documents, relecture critique du code de Qwen 4 (« second avis »), voix Kyutai si besoin. |
+| **RTX 3050 (6 Go)**<br>*Modèles légers dédiés* | **Voix & Mémoire longue** (via outils MCP) | Whisper (commande vocale / robot d'Amza) + **embeddings** pour la recherche sémantique dans les documents perso. |
+
+### Règles de sécurité strictes (poste contenant aussi des données patients)
+1. **MedCompanion est fermé** en mode Station IA : aucun dossier patient n'est ouvert.
+2. **Confinement de l'agent** dans un dossier isolé dédié (`N:\StationIA\workspace\`, ou conteneur WSL/Docker). **Interdiction formelle** d'accès à `Documents\MedCompanion\` et `%APPDATA%\MedCompanion\`.
+3. **Accès réseau uniquement via Tailscale** (non encore installé sur ce poste au 21/12/2026) avec règle ACL limitée aux appareils de la maison (et au mini-PC `boitier`). Aucun port ouvert sur la box.
+4. **Rôle du mini-PC `boitier` inchangé** (~5 W) : redirige vers la Station IA du cabinet lorsqu'elle est joignable, repli automatique sur Gemini sinon.
+
+### Étapes de mise en place (Station IA)
+| # | Étape | Contenu | État |
+|---|---|---|---|
+| A | **Tailscale** | Installer Tailscale sur le poste du cabinet et le relier au réseau existant (`boitier`) + configurer l'ACL | À faire |
+| B | **Agent `dsh` isolé** | Installer `DeepSeek Harness` (`npx @deepseek-ai/dsh web`) confiné dans `N:\StationIA\workspace\` | À faire |
+| C | **Branchement 3 GPU** | Déclarer `5060 Ti` (`:8899/v1`) en principal, `V100` en secondaire/relecteur, `3050` (Whisper / embeddings) en outils MCP | À faire |
+| D | **Scripts Jour / Soir** | `Activer-StationIA.ps1` (ferme apps superflues, verrouille écran, lance la Station IA pleine puissance) et `Arreter-StationIA.ps1` (retour mode Cabinet) | À faire |
+| E | **Intégration Élise** | Case dans `Paramètres → 🌙 Cabinet` : *« Passer en mode Station IA après fermeture du bureau »* | À faire |
+
+---
+
+## 1. L'idée initiale (11/12/2026 — plateforme AM5 en pause tant que la DDR5 reste ≥ 1 500 €)
 
 La plateforme AM5 prévue au départ pour remplacer le poste du cabinet devient un **serveur IA à la maison**, à la place du mini PC de la cuisine. Elle fait tourner **Qwen4-35B-A3B** (texte et vision). Med, au cabinet, peut l'appeler **par un tunnel**, pour plus de confort. **Le local reste le socle** : si la maison ne répond pas, Med continue comme aujourd'hui.
 

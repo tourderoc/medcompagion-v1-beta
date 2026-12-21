@@ -6791,6 +6791,53 @@
                                 </Button.Style>
                             </Button>
                         </StackPanel>
+
+                        <!-- Barre discrète d'événements du RDV (visible pendant une 1ère consultation ou un suivi) -->
+                        <Border Grid.Row="2"
+                                HorizontalAlignment="Left"
+                                VerticalAlignment="Center"
+                                Margin="0,10,0,0"
+                                Padding="6,4"
+                                CornerRadius="6"
+                                Background="#F8FAFC"
+                                BorderBrush="#E2E8F0"
+                                BorderThickness="1">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsInterrogatoireMode}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsSuiviMode}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button Content="❌ Absent" Command="{Binding NewConsultationCommand}" CommandParameter="absent"
+                                        Padding="8,3" Margin="0,0,5,0" FontSize="10.5" Cursor="Hand"
+                                        Background="#FEF2F2" Foreground="#991B1B" BorderBrush="#FECACA" BorderThickness="1"
+                                        ToolTip="Enregistrer le patient absent (non excusé)"/>
+                                <Button Content="⚠️ Excusé" Command="{Binding NewConsultationCommand}" CommandParameter="absent_excuse"
+                                        Padding="8,3" Margin="0,0,5,0" FontSize="10.5" Cursor="Hand"
+                                        Background="#FFFBEB" Foreground="#92400E" BorderBrush="#FDE68A" BorderThickness="1"
+                                        ToolTip="Enregistrer l'absence excusée"/>
+                                <Button Content="📅 Déplacé" Command="{Binding NewConsultationCommand}" CommandParameter="deplace"
+                                        Padding="8,3" Margin="0,0,5,0" FontSize="10.5" Cursor="Hand"
+                                        Background="#F0FDF4" Foreground="#166534" BorderBrush="#BBF7D0" BorderThickness="1"
+                                        ToolTip="Enregistrer le RDV déplacé / reporté"/>
+                                <Button Content="📞 Liaison" Command="{Binding NewConsultationCommand}" CommandParameter="liaison"
+                                        Padding="8,3" Margin="0,0,5,0" FontSize="10.5" Cursor="Hand"
+                                        Background="#F5F3FF" Foreground="#5B21B6" BorderBrush="#DDD6FE" BorderThickness="1"
+                                        ToolTip="Enregistrer une note de liaison / coordination"/>
+                                <Button Content="🧭 Synthèse Globale" Command="{Binding NewConsultationCommand}" CommandParameter="synthese_globale"
+                                        Padding="8,3" FontSize="10.5" Cursor="Hand"
+                                        Background="#EFF6FF" Foreground="#1D4ED8" BorderBrush="#BFDBFE" BorderThickness="1"
+                                        ToolTip="Ouvrir la Synthèse Globale du patient"/>
+                            </WrapPanel>
+                        </Border>
                     </Grid>
                 </Border>
 

@@ -126,11 +126,18 @@ public partial class MainWindow : Window
     {
         if (_fermetureSoir == null || _fermetureSoir.EnCours) return;
 
+        bool modeStationIA = AppSettings.Load().FermetureSoirModeStationIA;
+        var texte = modeStationIA
+            ? "Basculer le poste en mode Station IA maintenant ?\n\n" +
+              "Élise va sauvegarder si nécessaire, fermer Med/Doctolib/Chrome/Firefox, verrouiller l'écran, " +
+              "garder Qwen 4 & Gemma 4 actifs et lancer dsh web en privé sur Tailscale (http://100.74.149.34:3080)."
+            : "Fermer le cabinet maintenant ?\n\n" +
+              "Élise va effectuer la sauvegarde si nécessaire, décharger proprement les GPU (V100, 5060 Ti, voix), " +
+              "puis mettre le PC en veille (réveil automatique programmé à 8 h 20 le prochain jour de travail).";
+
         var rep = MessageBox.Show(
-            "Fermer le cabinet maintenant ?\n\n" +
-            "Élise va effectuer la sauvegarde si nécessaire, décharger proprement les GPU (V100, 5060 Ti, voix), " +
-            "puis mettre le PC en veille (réveil automatique programmé à 8 h 20 le prochain jour de travail).",
-            "Fermer le cabinet (Élise)",
+            texte,
+            modeStationIA ? "Station IA (Élise)" : "Fermer le cabinet (Élise)",
             MessageBoxButton.YesNo,
             MessageBoxImage.Question);
 

@@ -1453,7 +1453,7 @@
                         </TextBlock>
 
                         <!-- Prochain réveil -->
-                        <Border Background="#E8F8F5" Padding="12" CornerRadius="5" Margin="0,0,0,15">
+                        <Border Background="#E8F8F5" Padding="12" CornerRadius="5" Margin="0,0,0,12">
                             <StackPanel>
                                 <TextBlock FontWeight="Bold" FontSize="12" Foreground="#117864" Margin="0,0,0,4">
                                     ⏰ Prochain réveil programmé
@@ -1462,6 +1462,26 @@
                                            TextWrapping="Wrap" FontSize="11" Foreground="#117864"
                                            Text="Calcul en cours…"/>
                             </StackPanel>
+                        </Border>
+
+                        <!-- Option Station IA (hors horaires cabinet) -->
+                        <Border Background="#EFF6FF" BorderBrush="#93C5FD" BorderThickness="1" Padding="12" CornerRadius="5" Margin="0,0,0,15">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,0,10,0">
+                                    <TextBlock Text="🏠 Basculer en mode Station IA au lieu de mettre en veille"
+                                               FontWeight="SemiBold" FontSize="12" Foreground="#1E40AF"/>
+                                    <TextBlock Text="Une fois les consultations, l'apprentissage courriers, les brouillons de Sam et la sauvegarde terminés : ferme Med/Doctolib/Chrome/Firefox, verrouille l'écran, garde Qwen 4 &amp; Gemma 4 actifs et lance dsh web en privé sur Tailscale."
+                                               TextWrapping="Wrap" FontSize="11" Foreground="#1E3A8A"/>
+                                </StackPanel>
+                                <CheckBox x:Name="FermetureSoirModeStationIACheckBox"
+                                          Grid.Column="1"
+                                          VerticalAlignment="Center"
+                                          IsChecked="False"/>
+                            </Grid>
                         </Border>
 
                         <!-- Journal de bord -->

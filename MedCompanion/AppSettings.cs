@@ -264,6 +264,11 @@ namespace MedCompanion
         /// <summary>Heure minimale les jours sans consultation à l'agenda (0 = jamais les jours sans RDV).</summary>
         public int FermetureSoirHeureSansRdv { get; set; } = 20;
 
+        /// <summary>Si vrai, au lieu de vider les GPU et passer en veille S3, Élise bascule le poste
+        /// en mode « Station IA » (N:\StationIA\Activer-StationIA.ps1) : ferme Med/Doctolib/Chrome/Firefox,
+        /// verrouille l'écran, garde Qwen 4 &amp; Gemma 4 actifs et lance dsh web sur Tailscale.</summary>
+        public bool FermetureSoirModeStationIA { get; set; } = false;
+
         // ── Sam, l'interne silencieux (PLAN_SAM_INTERNE.md, Services/Sam/) ──
         /// <summary>Active l'écoute silencieuse automatique de Sam à l'ouverture d'un dossier patient en mode Consultation.</summary>
         public bool SamActif { get; set; } = true;

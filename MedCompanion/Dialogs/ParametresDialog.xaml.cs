@@ -1728,6 +1728,7 @@ namespace MedCompanion.Dialogs
             {
                 var s = AppSettings.Load();
                 FermetureSoirActiveCheckBox.IsChecked = s.FermetureSoirActive;
+                FermetureSoirModeStationIACheckBox.IsChecked = s.FermetureSoirModeStationIA;
                 SelectionnerTagCombo(FermetureSoirInactiviteCombo, s.FermetureSoirInactiviteMinutes, defautIndex: 2);
                 SelectionnerTagCombo(FermetureSoirHeureSansRdvCombo, s.FermetureSoirHeureSansRdv, defautIndex: 2);
 
@@ -1754,6 +1755,7 @@ namespace MedCompanion.Dialogs
             try
             {
                 _viewModel.Settings.FermetureSoirActive = FermetureSoirActiveCheckBox.IsChecked ?? true;
+                _viewModel.Settings.FermetureSoirModeStationIA = FermetureSoirModeStationIACheckBox.IsChecked ?? false;
 
                 if (FermetureSoirInactiviteCombo.SelectedItem is ComboBoxItem itemInact &&
                     int.TryParse(itemInact.Tag?.ToString(), out var minutes))

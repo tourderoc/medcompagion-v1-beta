@@ -227,29 +227,40 @@ namespace MedCompanion.Services.Sam
         {
             try
             {
-                foreach (var proc in Process.GetProcessesByName("Doctolib"))
-                {
-                    try
-                    {
-                        var hwnd = proc.MainWindowHandle;
-                        if (hwnd == IntPtr.Zero || !IsWindowVisible(hwnd) || IsIconic(hwnd))
-                            continue;
+                // N'enregistrer la capture externe QUE si la fenêtre active au premier plan est bien Doctolib
+                // (évite de capturer MedCompanion ou un lecteur PDF quand vous imprimez une ordonnance faite dans Med).
+                var fg = GetForegroundWindow();
+                if (fg == IntPtr.Zero || !IsWindowVisible(fg) || IsIconic(fg))
+                    return null;
 
-                        if (!GetWindowRect(hwnd, out var r)) continue;
-                        int w = r.Right - r.Left;
-                        int h = r.Bottom - r.Top;
-                        if (w < 300 || h < 300) continue;
+                GetWindowThreadProcessId(fg, out uint fgPid);
+                if (fgPid == 0) return null;
 
-                        return _screenCapture.CaptureRegion(new Rect(Math.Max(0, r.Left), Math.Max(0, r.Top), w, h));
-                    }
-                    finally
-                    {
-                        proc.Dispose();
-                    }
-                }
+                using var proc = Process.GetProcessById((int)fgPid);
+                if (!string.Equals(proc.ProcessName, "Doctolib", StringComparison.OrdinalIgnoreCase))
+                    return null;
+
+                if (!GetWindowRect(fg, out var r)) return null;
+                int w = r.Right - r.Left;
+                int h = r.Bottom - r.Top;
+                if (w < 300 || h < 300) return null;
+
+                return _screenCapture.CaptureRegion(new Rect(Math.Max(0, r.Left), Math.Max(0, r.Top), w, h));
             }
             catch { }
             return null;
+        }
+
+        private static bool EstImpressionInterneMed(string? jobNom)
+        {
+            if (string.IsNullOrWhiteSpace(jobNom)) return false;
+            var n = jobNom.ToLowerInvariant();
+            return n.Contains("med_")
+                || n.Contains("medcompanion")
+                || n.Contains("ordonnance_securisee")
+                || n.Contains("ordonnance_biologie")
+                || n.Contains("ordonnance_ide")
+                || n.Contains("ordonnance_med");
         }
 
         // ── 2. Surveillance lecture seule du spouleur Windows ────────────────
@@ -318,6 +329,13 @@ namespace MedCompanion.Services.Sam
             }
 
             if (nouvelleImprimante == null) return;
+
+            // Ignorer les impressions qui proviennent déjà de MedCompanion (déjà archivées dans le dossier)
+            if (EstImpressionInterneMed(nouveauJobNom))
+            {
+                SamStockageService.Journaliser($"🖨️ Impression interne Med ignorée ({nouveauJobNom}).");
+                return;
+            }
 
             // Anti-rebond (ex. impression en 2 exemplaires)
             if ((DateTime.Now - _dernierDeclenchement).TotalSeconds < DelaiAntiDoublonSec)
@@ -621,5 +639,11 @@ namespace MedCompanion.Services.Sam
 
         [DllImport("user32.dll")]
         private static extern bool IsIconic(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetForegroundWindow();
+
+        [DllImport("user32.dll")]
+        private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
     }
 }

@@ -110,7 +110,8 @@ namespace MedCompanion.Services.Systeme
             int heureSansRdv,
             bool medOccupe,
             bool apprentissageActifOuEnAttente,
-            bool sauvegardeEnCours)
+            bool sauvegardeEnCours,
+            bool modeStationIA = false)
         {
             if (medOccupe || apprentissageActifOuEnAttente || sauvegardeEnCours)
                 return null;
@@ -125,10 +126,13 @@ namespace MedCompanion.Services.Systeme
             if (moment == EliseConsigne.Moment.Soir && !resteAVoir)
                 return $"consultations terminées et {(int)inactivite.TotalMinutes} min sans activité";
 
-            if (moment == EliseConsigne.Moment.SansConsultation
-                && heureSansRdv > 0
-                && maintenant.Hour >= heureSansRdv)
-                return $"journée sans consultation (après {heureSansRdv} h) et {(int)inactivite.TotalMinutes} min sans activité";
+            if (moment == EliseConsigne.Moment.SansConsultation)
+            {
+                if (modeStationIA)
+                    return $"journée sans consultation (mode Station IA) et {(int)inactivite.TotalMinutes} min sans activité";
+                if (heureSansRdv > 0 && maintenant.Hour >= heureSansRdv)
+                    return $"journée sans consultation (après {heureSansRdv} h) et {(int)inactivite.TotalMinutes} min sans activité";
+            }
 
             return null;
         }
@@ -160,7 +164,8 @@ namespace MedCompanion.Services.Systeme
                     s.FermetureSoirHeureSansRdv,
                     EstMedOccupe(),
                     _apprentissageActifOuEnAttente(),
-                    BackupService.EnCours);
+                    BackupService.EnCours,
+                    s.FermetureSoirModeStationIA);
 
                 if (raison == null) return;
 
@@ -249,7 +254,31 @@ namespace MedCompanion.Services.Systeme
                     }
                 }
 
-                // 3. Libération complète des GPU (5060 Ti Basalt, V100 llama-server, voix Kyutai)
+                // 3. Mode Station IA (si activé) : garde les GPU actifs et lance N:\StationIA\Activer-StationIA.ps1
+                const string scriptStationIA = @"N:\StationIA\Activer-StationIA.ps1";
+                if (AppSettings.Load().FermetureSoirModeStationIA && File.Exists(scriptStationIA))
+                {
+                    Journaliser("🏠 Bascule vers le mode Station IA (GPU conservés actifs, dsh web sur Tailscale).");
+                    Statut?.Invoke("🏠 Élise bascule le poste en mode Station IA…");
+
+                    try
+                    {
+                        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                        {
+                            FileName = "powershell.exe",
+                            Arguments = $"-NoProfile -ExecutionPolicy Bypass -File \"{scriptStationIA}\"",
+                            UseShellExecute = false,
+                            CreateNoWindow = true
+                        });
+                        return true;
+                    }
+                    catch (Exception ex)
+                    {
+                        Journaliser($"❌ Échec lancement Activer-StationIA.ps1 : {ex.Message} — repli veille S3.");
+                    }
+                }
+
+                // 4. Sinon (mode classique) : libération complète des GPU puis mise en veille S3 pure
                 Statut?.Invoke("🌙 Élise ferme le cabinet : déchargement des GPU (V100, 5060 Ti, voix)…");
                 try { LlamaCppPrelecture.Arreter(); } catch { }
                 try { LlamaCppServerManager.Stop(); } catch (Exception ex) { Journaliser($"   ⚠️ Arrêt LLM : {ex.Message}"); }
