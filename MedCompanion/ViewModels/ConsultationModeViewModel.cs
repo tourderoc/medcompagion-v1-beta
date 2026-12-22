@@ -78,7 +78,7 @@ namespace MedCompanion.ViewModels
 
         private ConsultationViewState _currentState = ConsultationViewState.Consultation;
         /// <summary>
-        /// État actuel de l'affichage (FocusTravail, Consultation, FocusDossier)
+        /// État actuel de l'affichage (FocusTravail, Consultation, FocusDossier, FocusMed)
         /// </summary>
         public ConsultationViewState CurrentState
         {
@@ -87,10 +87,13 @@ namespace MedCompanion.ViewModels
             {
                 if (SetProperty(ref _currentState, value))
                 {
+                    if (value == ConsultationViewState.FocusMed && !_isMedExpanded)
+                        IsMedExpanded = true;
                     UpdateLayoutProportions();
                     OnPropertyChanged(nameof(IsFocusTravail));
                     OnPropertyChanged(nameof(IsConsultation));
                     OnPropertyChanged(nameof(IsFocusDossier));
+                    OnPropertyChanged(nameof(IsFocusMed));
                 }
             }
         }
@@ -98,6 +101,7 @@ namespace MedCompanion.ViewModels
         public bool IsFocusTravail => CurrentState == ConsultationViewState.FocusTravail;
         public bool IsConsultation => CurrentState == ConsultationViewState.Consultation;
         public bool IsFocusDossier => CurrentState == ConsultationViewState.FocusDossier;
+        public bool IsFocusMed => CurrentState == ConsultationViewState.FocusMed;
 
         private double _workspaceWidth = 0.67;
         /// <summary>
@@ -137,6 +141,10 @@ namespace MedCompanion.ViewModels
                 case ConsultationViewState.FocusDossier:
                     WorkspaceWidth = 0.0;
                     DossierWidth = 1.0;
+                    break;
+                case ConsultationViewState.FocusMed:
+                    WorkspaceWidth = 1.0;
+                    DossierWidth = 0.0;
                     break;
             }
         }
@@ -8737,6 +8745,7 @@ source: ""MedCompanion""
 
         public ICommand SwitchToFocusTravailCommand { get; }
         public ICommand SwitchToConsultationCommand { get; }
+        public ICommand SwitchToFocusMedCommand { get; }
         public ICommand SwitchToDossierCommand { get; }
 
         public ICommand SetMedSilencieuxCommand { get; }
@@ -8919,6 +8928,7 @@ source: ""MedCompanion""
             // Commands Layout
             SwitchToFocusTravailCommand = new RelayCommand(_ => CurrentState = ConsultationViewState.FocusTravail);
             SwitchToConsultationCommand = new RelayCommand(_ => CurrentState = ConsultationViewState.Consultation);
+            SwitchToFocusMedCommand = new RelayCommand(_ => CurrentState = ConsultationViewState.FocusMed);
             SwitchToDossierCommand = new RelayCommand(_ => CurrentState = ConsultationViewState.FocusDossier);
 
             // Commands Med

@@ -175,7 +175,8 @@ public partial class MainWindow : Window
         _fermetureSoir?.Dispose();
         _fermetureSoir = null;
 
-        // Éviter de laisser llama-server.exe orphelin (VRAM occupée) après fermeture de l'app.
+        // Éviter de laisser llama-server.exe ou dsh web local orphelins après fermeture de l'app.
+        Services.Med.MedAgentService.Instance.Arreter();
         Services.LLM.LlamaCppPrelecture.Arreter();
         Services.LLM.LlamaCppServerManager.Stop();
 

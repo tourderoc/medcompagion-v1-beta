@@ -269,6 +269,31 @@ namespace MedCompanion
         /// verrouille l'écran, garde Qwen 4 &amp; Gemma 4 actifs et lance dsh web sur Tailscale.</summary>
         public bool FermetureSoirModeStationIA { get; set; } = false;
 
+        // ── Mode Vacances (suspend le réveil automatique 8 h 20 d'Élise jusqu'au retour) ──
+        /// <summary>Si vrai, Élise ne programme aucun réveil 8 h 20 entre <see cref="VacancesDebut"/> inclus
+        /// et <see cref="VacancesRetour"/> exclu (même sans RDV dans l'agenda / repli lundi-vendredi).</summary>
+        public bool ModeVacancesActif { get; set; } = false;
+
+        /// <summary>Premier jour de vacances sans cabinet (format ISO yyyy-MM-dd).</summary>
+        public string VacancesDebut { get; set; } = "";
+
+        /// <summary>Jour de reprise au cabinet (format ISO yyyy-MM-dd) — réveil 8 h 20 repris automatiquement ce jour-là.</summary>
+        public string VacancesRetour { get; set; } = "";
+
+        /// <summary>Indique si <paramref name="jour"/> tombe dans la période de vacances configurée (Début inclus, Retour exclu).</summary>
+        public bool EstEnVacances(DateTime jour)
+        {
+            if (!ModeVacancesActif) return false;
+            if (!DateTime.TryParseExact(VacancesDebut, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.None, out var debut))
+                return false;
+            if (!DateTime.TryParseExact(VacancesRetour, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.None, out var retour))
+                return false;
+            if (retour.Date <= debut.Date) return false;
+            return jour.Date >= debut.Date && jour.Date < retour.Date;
+        }
+
         // ── Sam, l'interne silencieux (PLAN_SAM_INTERNE.md, Services/Sam/) ──
         /// <summary>Active l'écoute silencieuse automatique de Sam à l'ouverture d'un dossier patient en mode Consultation.</summary>
         public bool SamActif { get; set; } = true;

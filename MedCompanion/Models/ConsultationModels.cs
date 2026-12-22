@@ -25,7 +25,12 @@ namespace MedCompanion.Models
         /// <summary>
         /// 0% Travail / 100% Dossier - Revue complète, préparation avant consultation
         /// </summary>
-        FocusDossier
+        FocusDossier,
+
+        /// <summary>
+        /// 100% panneau central (Med / Élise / Sam / Actions) en plein écran
+        /// </summary>
+        FocusMed
     }
 
     /// <summary>

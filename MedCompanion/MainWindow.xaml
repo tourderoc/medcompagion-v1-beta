@@ -547,6 +547,28 @@
                             </StackPanel>
                         </Button>
 
+                        <!-- Focus Med / Central (100% panneau central) -->
+                        <Button Command="{Binding DataContext.SwitchToFocusMedCommand, ElementName=ConsultationModeContent}"
+                                ToolTip="Focus Med / Central (100 % du panneau central)">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource HeaderStateButtonStyle}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding DataContext.IsFocusMed, ElementName=ConsultationModeContent}" Value="True">
+                                            <Setter Property="Background" Value="#1E40AF"/>
+                                            <Setter Property="Foreground" Value="White"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="[" Margin="0,0,1,0"/>
+                                <TextBlock Text="|" Margin="0,0,1,0" Opacity="0.5"/>
+                                <Border Width="12" Height="10" Background="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" CornerRadius="1"/>
+                                <TextBlock Text="|" Margin="1,0,0,0" Opacity="0.5"/>
+                                <TextBlock Text="]" Margin="1,0,0,0"/>
+                            </StackPanel>
+                        </Button>
+
                         <!-- Focus Dossier (F3) -->
                         <Button Command="{Binding DataContext.SwitchToDossierCommand, ElementName=ConsultationModeContent}"
                                 ToolTip="Focus Dossier (F3)">

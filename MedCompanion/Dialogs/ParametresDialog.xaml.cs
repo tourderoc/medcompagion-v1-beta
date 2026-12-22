@@ -123,6 +123,15 @@ namespace MedCompanion.Dialogs
                 // Ensuite sauvegarder dans le fichier JSON
                 _viewModel.SaveSettings();
 
+                // Recalculer immédiatement le réveil Windows 8 h 20 (prise en compte du Mode Vacances)
+                try
+                {
+                    var exe = Environment.ProcessPath;
+                    if (!string.IsNullOrEmpty(exe))
+                        Services.Systeme.ReveilMatin.MettreAJour(DateTime.Now, new Services.Agenda.AgendaService(), exe);
+                }
+                catch { }
+
                 SettingsSaved = true;
                 DialogResult = true;
                 Close();
@@ -1729,6 +1738,13 @@ namespace MedCompanion.Dialogs
                 var s = AppSettings.Load();
                 FermetureSoirActiveCheckBox.IsChecked = s.FermetureSoirActive;
                 FermetureSoirModeStationIACheckBox.IsChecked = s.FermetureSoirModeStationIA;
+                ModeVacancesActifCheckBox.IsChecked = s.ModeVacancesActif;
+                if (DateTime.TryParseExact(s.VacancesDebut, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+                        System.Globalization.DateTimeStyles.None, out var vacDebut))
+                    VacancesDebutDatePicker.SelectedDate = vacDebut;
+                if (DateTime.TryParseExact(s.VacancesRetour, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+                        System.Globalization.DateTimeStyles.None, out var vacRetour))
+                    VacancesRetourDatePicker.SelectedDate = vacRetour;
                 SelectionnerTagCombo(FermetureSoirInactiviteCombo, s.FermetureSoirInactiviteMinutes, defautIndex: 2);
                 SelectionnerTagCombo(FermetureSoirHeureSansRdvCombo, s.FermetureSoirHeureSansRdv, defautIndex: 2);
 
@@ -1756,6 +1772,9 @@ namespace MedCompanion.Dialogs
             {
                 _viewModel.Settings.FermetureSoirActive = FermetureSoirActiveCheckBox.IsChecked ?? true;
                 _viewModel.Settings.FermetureSoirModeStationIA = FermetureSoirModeStationIACheckBox.IsChecked ?? false;
+                _viewModel.Settings.ModeVacancesActif = ModeVacancesActifCheckBox.IsChecked ?? false;
+                _viewModel.Settings.VacancesDebut = VacancesDebutDatePicker.SelectedDate?.ToString("yyyy-MM-dd") ?? "";
+                _viewModel.Settings.VacancesRetour = VacancesRetourDatePicker.SelectedDate?.ToString("yyyy-MM-dd") ?? "";
 
                 if (FermetureSoirInactiviteCombo.SelectedItem is ComboBoxItem itemInact &&
                     int.TryParse(itemInact.Tag?.ToString(), out var minutes))

@@ -1484,6 +1484,34 @@
                             </Grid>
                         </Border>
 
+                        <!-- Mode Vacances (suspend le réveil auto 8 h 20 jusqu'à la date de retour) -->
+                        <Border Background="#FFFBEB" BorderBrush="#FCD34D" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,0,0,12">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Margin="0,0,12,0">
+                                        <TextBlock Text="🏖️ Mode Vacances (suspend le réveil à 8 h 20)"
+                                                   FontWeight="SemiBold" FontSize="12" Foreground="#92400E"/>
+                                        <TextBlock Text="Empêche Élise de relancer MedCompanion à 8 h 20 pendant toute la période (même sans RDV dans l'agenda). Le réveil reprend automatiquement le jour de retour."
+                                                   TextWrapping="Wrap" FontSize="11" Foreground="#78350F"/>
+                                    </StackPanel>
+                                    <CheckBox x:Name="ModeVacancesActifCheckBox"
+                                              Grid.Column="1"
+                                              VerticalAlignment="Center"
+                                              IsChecked="False"/>
+                                </Grid>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="Du :" VerticalAlignment="Center" FontSize="11" Foreground="#78350F" Margin="0,0,6,0"/>
+                                    <DatePicker x:Name="VacancesDebutDatePicker" Width="135" FontSize="11" Margin="0,0,16,0"/>
+                                    <TextBlock Text="Retour le :" VerticalAlignment="Center" FontSize="11" Foreground="#78350F" Margin="0,0,6,0"/>
+                                    <DatePicker x:Name="VacancesRetourDatePicker" Width="135" FontSize="11"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
                         <!-- Journal de bord -->
                         <Grid Margin="0,0,0,6">
                             <Grid.ColumnDefinitions>

@@ -34,6 +34,7 @@ namespace MedCompanion.Services.Systeme
         /// <summary>Le prochain réveil après <paramref name="maintenant"/>, sur 14 jours ; null s'il n'y en a pas.</summary>
         public static DateTime? Prochain(DateTime maintenant, AgendaService agenda)
         {
+            var settings = AppSettings.Load();
             var etat = agenda.ChargerEtat();
             var rdvs = agenda.Charger(maintenant.Date, maintenant.Date.AddDays(14));
             var dernierJourConnu = new[] { etat.PeriodeFin?.Date ?? DateTime.MinValue,
@@ -43,6 +44,7 @@ namespace MedCompanion.Services.Systeme
             {
                 var quand = jour + Heure;
                 if (quand <= maintenant) continue;
+                if (settings.EstEnVacances(jour)) continue;
 
                 bool travail = jour <= dernierJourConnu
                     ? rdvs.Any(r => r.Debut.Date == jour && !(r.Statut ?? "").Trim().StartsWith("annul", StringComparison.OrdinalIgnoreCase))

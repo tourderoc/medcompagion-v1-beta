@@ -11,6 +11,7 @@
              xmlns:vmrest="clr-namespace:MedCompanion.ViewModels.Restitutions"
              xmlns:viewrest="clr-namespace:MedCompanion.Views.Restitutions"
              xmlns:courrier="clr-namespace:MedCompanion.Views.Consultation.Courrier"
+             xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
              Background="#F5F7FA">
 
     <UserControl.DataContext>
@@ -741,6 +742,28 @@
                         </StackPanel>
                     </Button>
 
+                    <!-- Focus Med / Central (100% panneau central) -->
+                    <Button Command="{Binding SwitchToFocusMedCommand}"
+                            ToolTip="Focus Med / Central - 100% panneau central">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource StateButtonStyle}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsFocusMed}" Value="True">
+                                        <Setter Property="Background" Value="#1E40AF"/>
+                                        <Setter Property="Foreground" Value="White"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="[" Margin="0,0,1,0"/>
+                            <TextBlock Text="|" Margin="0,0,1,0" Opacity="0.5"/>
+                            <Border Width="12" Height="12" Background="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" CornerRadius="2"/>
+                            <TextBlock Text="|" Margin="1,0,0,0" Opacity="0.5"/>
+                            <TextBlock Text="]" Margin="1,0,0,0"/>
+                        </StackPanel>
+                    </Button>
+
                     <!-- Focus Dossier (F3) -->
                     <Button Command="{Binding SwitchToDossierCommand}"
                             ToolTip="Focus Dossier (F3) - 100% dossier patient">
@@ -792,6 +815,9 @@
                                 <DataTrigger Binding="{Binding IsFocusTravail}" Value="True">
                                     <Setter Property="Width" Value="*"/>
                                 </DataTrigger>
+                                <DataTrigger Binding="{Binding IsFocusMed}" Value="True">
+                                    <Setter Property="Width" Value="*"/>
+                                </DataTrigger>
                                 <DataTrigger Binding="{Binding IsFocusDossier}" Value="True">
                                     <Setter Property="Width" Value="0"/>
                                 </DataTrigger>
@@ -801,7 +827,18 @@
                 </ColumnDefinition>
 
                 <!-- Separateur -->
-                <ColumnDefinition Width="15"/>
+                <ColumnDefinition>
+                    <ColumnDefinition.Style>
+                        <Style TargetType="ColumnDefinition">
+                            <Setter Property="Width" Value="15"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsFocusMed}" Value="True">
+                                    <Setter Property="Width" Value="0"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ColumnDefinition.Style>
+                </ColumnDefinition>
 
                 <!-- Dossier patient (33% en mode Consultation) -->
                 <ColumnDefinition x:Name="DossierColumn">
@@ -810,6 +847,9 @@
                             <Setter Property="Width" Value="*"/>
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding IsFocusTravail}" Value="True">
+                                    <Setter Property="Width" Value="0"/>
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding IsFocusMed}" Value="True">
                                     <Setter Property="Width" Value="0"/>
                                 </DataTrigger>
                                 <DataTrigger Binding="{Binding IsFocusDossier}" Value="True">
@@ -847,8 +887,30 @@
 
                 <Grid.ColumnDefinitions>
                     <!-- Zone clinicien (3/4) -->
-                    <ColumnDefinition Width="3*"/>
-                    <ColumnDefinition Width="10"/>
+                    <ColumnDefinition>
+                        <ColumnDefinition.Style>
+                            <Style TargetType="ColumnDefinition">
+                                <Setter Property="Width" Value="3*"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsFocusMed}" Value="True">
+                                        <Setter Property="Width" Value="0"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </ColumnDefinition.Style>
+                    </ColumnDefinition>
+                    <ColumnDefinition>
+                        <ColumnDefinition.Style>
+                            <Style TargetType="ColumnDefinition">
+                                <Setter Property="Width" Value="10"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsFocusMed}" Value="True">
+                                        <Setter Property="Width" Value="0"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </ColumnDefinition.Style>
+                    </ColumnDefinition>
                     <!-- Zone Med (1/4) -->
                     <ColumnDefinition>
                         <ColumnDefinition.Style>
@@ -857,6 +919,9 @@
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding IsMedExpanded}" Value="False">
                                         <Setter Property="Width" Value="50"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding IsFocusMed}" Value="True">
+                                        <Setter Property="Width" Value="*"/>
                                     </DataTrigger>
                                 </Style.Triggers>
                             </Style>
@@ -870,6 +935,15 @@
                         CornerRadius="8"
                         BorderBrush="#E0E0E0"
                         BorderThickness="1">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsFocusMed}" Value="True">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
                     <Border.Effect>
                         <DropShadowEffect ShadowDepth="2" BlurRadius="8" Opacity="0.08"/>
                     </Border.Effect>
@@ -6873,16 +6947,15 @@
                                     </Grid.ColumnDefinitions>
 
                                     <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                                        <!-- Med : confrère (inactif pour l'instant) -->
+                                        <!-- Med : confrère expert (DeepSeek Harness local) -->
                                         <Button x:Name="TabMedBtn"
                                                 Content="Med"
-                                                IsEnabled="False"
-                                                Opacity="0.45"
-                                                ToolTip="Med (Confrère) — bientôt disponible"
+                                                Click="TabMedBtn_Click"
+                                                ToolTip="Med — confrère expert (DeepSeek Harness local · recherche web sur demande)"
                                                 FontSize="11" FontWeight="SemiBold"
                                                 Padding="6,3" Margin="0,0,3,0"
-                                                Background="Transparent" Foreground="#1976D2"
-                                                BorderThickness="0"/>
+                                                Background="Transparent" Foreground="#1E3A8A"
+                                                BorderThickness="0" Cursor="Hand"/>
 
                                         <!-- Élise : secrétariat du jour -->
                                         <Button x:Name="TabEliseBtn"
@@ -7469,6 +7542,79 @@
 
                                 </StackPanel>
                             </ScrollViewer>
+
+                            <!-- Onglet Med : confrère expert (WebView2 -> dsh web local 127.0.0.1:3080) -->
+                            <Grid x:Name="MedExpertPanel"
+                                  Grid.Row="2"
+                                  Visibility="Collapsed">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="*"/>
+                                </Grid.RowDefinitions>
+
+                                <!-- Bandeau discret d'état et actions -->
+                                <Border Grid.Row="0" Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="0,0,0,1" Padding="8,5">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Ellipse x:Name="MedExpertDot" Width="7" Height="7" Fill="#9CA3AF"
+                                                     VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                            <TextBlock x:Name="MedExpertStatusText"
+                                                       Text="Med (DeepSeek Harness · local)"
+                                                       FontSize="10.5" FontWeight="SemiBold" Foreground="#1E3A8A"
+                                                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Button x:Name="MedExpertReloadBtn"
+                                                    Content="↻"
+                                                    Click="MedExpertReloadBtn_Click"
+                                                    ToolTip="Recharger / relancer Med"
+                                                    Padding="6,1" Margin="4,0,2,0" FontSize="11"
+                                                    Background="White" Foreground="#1E3A8A"
+                                                    BorderBrush="#BFDBFE" BorderThickness="1" Cursor="Hand"/>
+                                            <Button x:Name="MedExpertOpenBrowserBtn"
+                                                    Content="↗"
+                                                    Click="MedExpertOpenBrowserBtn_Click"
+                                                    ToolTip="Ouvrir dans le navigateur"
+                                                    Padding="6,1" FontSize="11"
+                                                    Background="White" Foreground="#1E3A8A"
+                                                    BorderBrush="#BFDBFE" BorderThickness="1" Cursor="Hand"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+
+                                <!-- Zone principale : WebView2 + écran de chargement -->
+                                <Grid Grid.Row="1">
+                                    <wv2:WebView2 x:Name="MedExpertWebView"
+                                                  Visibility="Collapsed"/>
+
+                                    <Border x:Name="MedExpertLoadingOverlay"
+                                            Background="#F8FAFC" Padding="18">
+                                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="260">
+                                            <TextBlock Text="🧠" FontSize="28" HorizontalAlignment="Center" Margin="0,0,0,8"/>
+                                            <TextBlock x:Name="MedExpertOverlayTitle"
+                                                       Text="Med se prépare…"
+                                                       FontSize="13" FontWeight="SemiBold" Foreground="#1E3A8A"
+                                                       HorizontalAlignment="Center" Margin="0,0,0,4"/>
+                                            <TextBlock x:Name="MedExpertOverlayText"
+                                                       Text="Démarrage de DeepSeek Harness en local sur Qwen 4 (5060 Ti). Web uniquement sur demande explicite."
+                                                       FontSize="11" Foreground="#475569" TextWrapping="Wrap"
+                                                       TextAlignment="Center" Margin="0,0,0,10"/>
+                                            <Button x:Name="MedExpertRetryBtn"
+                                                    Content="↻ Réessayer"
+                                                    Click="MedExpertReloadBtn_Click"
+                                                    Visibility="Collapsed"
+                                                    HorizontalAlignment="Center"
+                                                    Padding="12,5" FontSize="11" FontWeight="SemiBold"
+                                                    Background="#1E40AF" Foreground="White"
+                                                    BorderThickness="0" Cursor="Hand"/>
+                                        </StackPanel>
+                                    </Border>
+                                </Grid>
+                            </Grid>
                         </Grid>
 
                         <!-- Mode reduit (barre laterale) -->

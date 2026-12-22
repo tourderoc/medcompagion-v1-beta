@@ -986,7 +986,13 @@ categorie: {document.Category ?? "Documents"}
             _viewModel?.OuvrirDepouillementEnv();
         }
 
-        // ── Onglets centraux : Med (inactif) · Élise · Sam · Actions ─────────
+        // ── Onglets centraux : Med · Élise · Sam · Actions ────────────────────
+
+        private bool _medExpertInitEnCours;
+        private bool _medExpertCharge;
+
+        private void TabMedBtn_Click(object sender, RoutedEventArgs e)
+            => SelectionnerOngletCentral("Med");
 
         private void TabEliseBtn_Click(object sender, RoutedEventArgs e)
             => SelectionnerOngletCentral("Elise");
@@ -1001,23 +1007,129 @@ categorie: {document.Category ?? "Documents"}
         {
             if (ActionsTabPanel == null || SamTabPanel == null || EliseTabPanel == null) return;
 
+            bool estMed = onglet == "Med";
             bool estActions = onglet == "Actions";
             bool estSam = onglet == "Sam";
             bool estElise = onglet == "Elise";
+
+            if (CockpitScrollViewer != null)
+                CockpitScrollViewer.Visibility = estMed ? Visibility.Collapsed : Visibility.Visible;
+            if (MedExpertPanel != null)
+                MedExpertPanel.Visibility = estMed ? Visibility.Visible : Visibility.Collapsed;
 
             ActionsTabPanel.Visibility = estActions ? Visibility.Visible : Visibility.Collapsed;
             ActionsModeSwitchesPanel.Visibility = estActions ? Visibility.Visible : Visibility.Collapsed;
             SamTabPanel.Visibility = estSam ? Visibility.Visible : Visibility.Collapsed;
             EliseTabPanel.Visibility = estElise ? Visibility.Visible : Visibility.Collapsed;
 
+            AppliquerStyleOnglet(TabMedBtn, estMed, "#1E3A8A", "#93C5FD");
             AppliquerStyleOnglet(TabActionsBtn, estActions, "#1976D2", "#90CAF9");
             AppliquerStyleOnglet(TabSamBtn, estSam, "#6B21A8", "#C084FC");
             AppliquerStyleOnglet(TabEliseBtn, estElise, "#047857", "#6EE7B7");
 
-            if (estElise)
+            if (estMed)
+                _ = AssurerMedExpertPretAsync(forcerRedemarrage: false);
+            else if (estElise)
                 RafraichirPanneauElise();
             else if (estSam && SamWhisperTextBox != null)
                 SamWhisperTextBox.ScrollToEnd();
+        }
+
+        private async void MedExpertReloadBtn_Click(object sender, RoutedEventArgs e)
+        {
+            await AssurerMedExpertPretAsync(forcerRedemarrage: true);
+        }
+
+        private void MedExpertOpenBrowserBtn_Click(object sender, RoutedEventArgs e)
+        {
+            var url = Services.Med.MedAgentService.Instance.Url;
+            if (string.IsNullOrEmpty(url)) return;
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
+            }
+            catch { }
+        }
+
+        private async Task AssurerMedExpertPretAsync(bool forcerRedemarrage)
+        {
+            if (_medExpertInitEnCours) return;
+            if (!forcerRedemarrage && _medExpertCharge && Services.Med.MedAgentService.Instance.Etat == Services.Med.EtatMedAgent.Pret)
+                return;
+
+            _medExpertInitEnCours = true;
+            try
+            {
+                MettreAJourUiMedExpert(Services.Med.EtatMedAgent.Demarrage,
+                    forcerRedemarrage ? "Relance de Med…" : "Med se prépare…",
+                    "Démarrage de DeepSeek Harness en local sur Qwen 4 (5060 Ti). Web uniquement sur demande explicite.");
+
+                var svc = Services.Med.MedAgentService.Instance;
+                var (ok, url, erreur) = forcerRedemarrage
+                    ? await svc.RedemarrerAsync()
+                    : await svc.DemarrerOuRecupererAsync();
+
+                if (!ok || string.IsNullOrEmpty(url))
+                {
+                    MettreAJourUiMedExpert(Services.Med.EtatMedAgent.Erreur,
+                        "Impossible de démarrer Med",
+                        erreur ?? "Vérifie que DeepSeek Harness est bien installé dans N:\\StationIA\\dsh.");
+                    return;
+                }
+
+                await MedExpertWebView.EnsureCoreWebView2Async();
+                MedExpertWebView.Source = new Uri(url);
+                _medExpertCharge = true;
+
+                MettreAJourUiMedExpert(Services.Med.EtatMedAgent.Pret,
+                    "Med (local · Qwen 4)",
+                    "");
+            }
+            catch (Exception ex)
+            {
+                MettreAJourUiMedExpert(Services.Med.EtatMedAgent.Erreur,
+                    "Erreur WebView2",
+                    ex.Message);
+            }
+            finally
+            {
+                _medExpertInitEnCours = false;
+            }
+        }
+
+        private void MettreAJourUiMedExpert(Services.Med.EtatMedAgent etat, string titre, string detail)
+        {
+            if (MedExpertStatusText == null || MedExpertDot == null || MedExpertLoadingOverlay == null) return;
+
+            var conv = new System.Windows.Media.BrushConverter();
+            switch (etat)
+            {
+                case Services.Med.EtatMedAgent.Pret:
+                    MedExpertDot.Fill = (System.Windows.Media.Brush)conv.ConvertFromString("#16A34A")!;
+                    MedExpertStatusText.Text = titre;
+                    MedExpertLoadingOverlay.Visibility = Visibility.Collapsed;
+                    if (MedExpertWebView != null) MedExpertWebView.Visibility = Visibility.Visible;
+                    if (MedExpertRetryBtn != null) MedExpertRetryBtn.Visibility = Visibility.Collapsed;
+                    break;
+                case Services.Med.EtatMedAgent.Demarrage:
+                    MedExpertDot.Fill = (System.Windows.Media.Brush)conv.ConvertFromString("#F59E0B")!;
+                    MedExpertStatusText.Text = titre;
+                    if (MedExpertWebView != null) MedExpertWebView.Visibility = Visibility.Collapsed;
+                    MedExpertLoadingOverlay.Visibility = Visibility.Visible;
+                    if (MedExpertOverlayTitle != null) MedExpertOverlayTitle.Text = titre;
+                    if (MedExpertOverlayText != null) MedExpertOverlayText.Text = detail;
+                    if (MedExpertRetryBtn != null) MedExpertRetryBtn.Visibility = Visibility.Collapsed;
+                    break;
+                default:
+                    MedExpertDot.Fill = (System.Windows.Media.Brush)conv.ConvertFromString("#DC2626")!;
+                    MedExpertStatusText.Text = titre;
+                    if (MedExpertWebView != null) MedExpertWebView.Visibility = Visibility.Collapsed;
+                    MedExpertLoadingOverlay.Visibility = Visibility.Visible;
+                    if (MedExpertOverlayTitle != null) MedExpertOverlayTitle.Text = titre;
+                    if (MedExpertOverlayText != null) MedExpertOverlayText.Text = detail;
+                    if (MedExpertRetryBtn != null) MedExpertRetryBtn.Visibility = Visibility.Visible;
+                    break;
+            }
         }
 
         private static void AppliquerStyleOnglet(Button? btn, bool actif, string fgHex, string borderHex)
