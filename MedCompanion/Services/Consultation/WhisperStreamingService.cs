@@ -1075,6 +1075,40 @@ namespace MedCompanion.Services.Consultation
                             }
                         }
                     }
+                    catch (ObjectDisposedException ex)
+                    {
+                        Log($"  ✗ EXCEPTION transcription (processor disposé) : {ex.Message} — recréation automatique…");
+                        StatusChanged?.Invoke("🔄 Reprise automatique de Whisper…");
+                        await Task.Run(async () =>
+                        {
+                            await _initLock.WaitAsync();
+                            try
+                            {
+                                if (_factory == null && !string.IsNullOrEmpty(_modelPath) && File.Exists(_modelPath))
+                                    _factory = CreerFactory(_modelPath);
+                                if (_factory != null)
+                                {
+                                    try { _processor?.Dispose(); } catch { }
+                                    _processor = _factory.CreateBuilder()
+                                        .WithLanguage("fr")
+                                        .WithNoContext()
+                                        .WithPrompt(_dynamicPrompt)
+                                        .WithTemperature(0f)
+                                        .Build();
+                                    _whisperInitialized = true;
+                                    Log("  ✓ Processor Whisper recréé automatiquement.");
+                                }
+                            }
+                            catch (Exception rex)
+                            {
+                                Log($"  ✗ Échec recréation auto Whisper : {rex.Message}");
+                            }
+                            finally
+                            {
+                                _initLock.Release();
+                            }
+                        });
+                    }
                     catch (Exception ex)
                     {
                         Log($"  ✗ EXCEPTION transcription : {ex.GetType().Name}: {ex.Message}");
@@ -1368,6 +1402,8 @@ namespace MedCompanion.Services.Consultation
             await _initLock.WaitAsync();
             try
             {
+                if (IsActive) return (false, "Enregistrement en cours — arrêtez d'abord la transcription.");
+
                 Log($"ResetEngineAsync (full={full}) : disposal {(full ? "factory + processor" : "processor")} + recréation");
                 StatusChanged?.Invoke(full ? "🔄 Réinitialisation complète Whisper..." : "🔄 Réinitialisation Whisper...");
 
@@ -1377,17 +1413,18 @@ namespace MedCompanion.Services.Consultation
                     return (false, "Chemin du modèle introuvable — réinitialisation impossible (relancez l'app).");
                 }
 
-                // Tout ce bloc est natif et bloquant — disposal, ramasse-miettes forcé, rechargement
-                // du modèle sur la carte. Sur le fil de l'interface, il figeait Med à chaque
-                // changement de patient (ResetWhisperEngineSilently) autant qu'au démarrage de la
-                // dictée. Déporté le 26/09/2026 ; aucun accès à l'UI ici.
+                // Détacher les références AVANT de les libérer pour éviter qu'un appel concurrent
+                // n'invoque un WhisperProcessor déjà disposé (ObjectDisposedException).
+                var ancienProcessor = _processor;
                 var ancienFactory = _factory;
+                _processor = null;
+                if (full) _factory = null;
                 var chemin = _modelPath;
                 var prompt = _dynamicPrompt;
 
                 var (nouveauFactory, nouveauProcessor) = await Task.Run(() =>
                 {
-                    try { _processor?.Dispose(); } catch { /* ignoré */ }
+                    try { ancienProcessor?.Dispose(); } catch { /* ignoré */ }
 
                     var f = ancienFactory;
                     if (full)
