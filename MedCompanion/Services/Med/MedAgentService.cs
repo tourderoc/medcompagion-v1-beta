@@ -36,6 +36,7 @@ namespace MedCompanion.Services.Med
         private const string LocalHost = "127.0.0.1";
         private const int LocalPort = 3080;
         private const string LocalPidFile = @"N:\StationIA\dsh-med-local.pid";
+        private const string StationPidFile = @"N:\StationIA\dsh.pid";
 
         private static readonly Regex UrlTokenRegex = new(
             @"http://[^\s]+\?token=[^\s]+",
@@ -103,6 +104,11 @@ namespace MedCompanion.Services.Med
                 Arreter();
                 await Task.Delay(500, ct);
             }
+
+            // Arrêter toute instance dsh web résiduelle (ex. Station IA de la veille sur 100.74.149.34:3080)
+            // pour éviter le verrouillage « Cette session est déjà utilisée par une autre instance DSH ».
+            ArreterAutresInstancesDsh();
+            await Task.Delay(400, ct);
 
             Directory.CreateDirectory(WorkspaceDir);
             MettreAJourEtat(EtatMedAgent.Demarrage, "Démarrage de Med (DeepSeek Harness)…");
@@ -232,22 +238,56 @@ namespace MedCompanion.Services.Med
                 }
             }
 
-            try
+            foreach (var pidFile in new[] { LocalPidFile, StationPidFile })
             {
-                if (File.Exists(LocalPidFile))
+                try
                 {
-                    var txt = File.ReadAllText(LocalPidFile).Trim();
+                    if (File.Exists(pidFile))
+                    {
+                        var txt = File.ReadAllText(pidFile).Trim();
+                        if (int.TryParse(txt, out var pid))
+                        {
+                            try { using var p = Process.GetProcessById(pid); p.Kill(entireProcessTree: true); } catch { }
+                        }
+                        File.Delete(pidFile);
+                    }
+                }
+                catch { }
+            }
+
+            if (_etat != EtatMedAgent.Erreur)
+                MettreAJourEtat(EtatMedAgent.Arrete, "Med est arrêté.");
+        }
+
+        private static void ArreterAutresInstancesDsh()
+        {
+            foreach (var pidFile in new[] { LocalPidFile, StationPidFile })
+            {
+                try
+                {
+                    if (!File.Exists(pidFile)) continue;
+                    var txt = File.ReadAllText(pidFile).Trim();
                     if (int.TryParse(txt, out var pid))
                     {
                         try { using var p = Process.GetProcessById(pid); p.Kill(entireProcessTree: true); } catch { }
                     }
-                    File.Delete(LocalPidFile);
+                    File.Delete(pidFile);
                 }
+                catch { }
+            }
+
+            try
+            {
+                using var ps = Process.Start(new ProcessStartInfo
+                {
+                    FileName = "powershell.exe",
+                    Arguments = "-NoProfile -Command \"Get-CimInstance Win32_Process -Filter \\\"Name='node.exe'\\\" | Where-Object { $_.CommandLine -like '*@deepseek-ai*dsh*lib*bin.js*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }\"",
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                });
+                ps?.WaitForExit(4000);
             }
             catch { }
-
-            if (_etat != EtatMedAgent.Erreur)
-                MettreAJourEtat(EtatMedAgent.Arrete, "Med est arrêté.");
         }
 
         private static bool PortEcoute(string host, int port)
